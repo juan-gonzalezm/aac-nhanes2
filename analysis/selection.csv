@@ -1,0 +1,13 @@
+endpoint,percent,alerts,shared,clinical_hits,image_hits,hits_in_both,hits_added,hits_displaced
+circulatory_10y,5,96,65,14,13,11,2,3
+circulatory_10y,10,191,125,23,27,20,7,3
+circulatory_10y,15,287,210,31,34,29,5,2
+circulatory_10y,20,382,295,36,42,32,10,4
+circulatory_10y,25,478,383,42,49,38,11,4
+circulatory_10y,30,573,471,47,56,45,11,2
+vascular_10y,5,96,58,13,14,11,3,2
+vascular_10y,10,191,133,22,22,19,3,3
+vascular_10y,15,287,206,26,27,22,5,4
+vascular_10y,20,382,289,29,34,25,9,4
+vascular_10y,25,478,378,32,38,29,9,3
+vascular_10y,30,573,466,37,43,35,8,2

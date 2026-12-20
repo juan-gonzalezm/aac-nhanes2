@@ -75,6 +75,12 @@ Fractional counts for `baseline` reflect exact tie-averaging at the 10% cutoff i
 
 In `clinical_50_64` (`n = 1,911`, `191` alerts), `full_xray` raised all-cause AUC from `0.6912` to `0.7266` (`ΔAUC +0.0354`, BRR CI `+0.0094` to `+0.0614`), whereas 10% hits moved from `57` to `61` for all-cause (`+2.09` per 1,000; CI `−4.28` to `+8.47`), from `23` to `27` for circulatory (`+2.09`; `−2.75` to `+6.94`), and from `22` to `22` for vascular (`0.00`; `−3.02` to `+3.02`). Across 30 alternative splits, mean gains were `+3.23` (`30/30`), `+1.34` (`25/30`), and `+0.99` (`24/30`) per 1,000. No view demonstrates a robust operational gain at 10% over the full clinical profile.
 
+### Cardiovascular prevention scenario
+
+At a 10% review budget, both strategies identified 22 of 58 vascular deaths. Only 19 appeared on both lists. Assuming 50% additional treatment uptake and a 12% relative reduction, the estimated difference was 0.000 vascular deaths prevented per 1,000 (conditional range −0.181 to +0.181). This hypothetical calculation does not establish clinical benefit.
+
+[Offline simulator in Spanish](docs/simulador.html) · [Methods and assumptions in Spanish](analysis/README.md) · [Results](analysis/scenarios.csv)
+
 ### Anatomical Specificity Without Annotations or Mortality Labels
 
 Clinical-adjusted associations of apparent age gaps constructed without mortality or calcification labels ([age_gap_specificity.csv](results/specificity/age_gap_specificity.csv)):

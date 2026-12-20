@@ -75,6 +75,12 @@ Los valores decimales de `baseline` proceden del promediado exacto de empates en
 
 En `clinical_50_64` (`n = 1.911`, `191` avisos), `full_xray` elevó la AUC total de `0,6912` a `0,7266` (`ΔAUC +0,0354`, IC BRR `+0,0094` a `+0,0614`), pero las captaciones al 10 % pasaron de `57` a `61` en mortalidad total (`+2,09` por 1.000; IC `−4,28` a `+8,47`), de `23` a `27` en circulatoria (`+2,09`; `−2,75` a `+6,94`) y de `22` a `22` en compuesto vascular (`0,00`; `−3,02` a `+3,02`). En 30 particiones alternativas, las medias fueron `+3,23` (`30/30`), `+1,34` (`25/30`) y `+0,99` (`24/30`) por 1.000. Ninguna vista demuestra una ganancia operativa robusta al 10 % sobre el perfil clínico completo.
 
+### Simulación de prevención cardiovascular
+
+Con un cupo del 10 %, las dos estrategias identificaron 22 de las 58 muertes vasculares, pero solo 19 figuraban en ambas listas. Con un 50 % de tratamiento adicional y un 12 % de reducción relativa asumida, el cambio estimado fue de 0,000 muertes vasculares evitadas por 1.000 (rango condicional de −0,181 a +0,181). El escenario es hipotético y no demuestra eficacia clínica.
+
+[Simulador sin conexión](docs/simulador.html) · [Justificación, supuestos y reproducción](analysis/README.md) · [Resultados](analysis/scenarios.csv)
+
 ### Especificidad anatómica sin anotaciones ni mortalidad
 
 Al evaluar las brechas de edad aparente ajustadas por el perfil clínico completo (sin utilizar mortalidad ni etiquetas de calcio en su construcción; [age_gap_specificity.csv](results/specificity/age_gap_specificity.csv)):

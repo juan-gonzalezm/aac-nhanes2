@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="es">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Prevención cardiovascular · NHANES II</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;color:#1d1d1f;background:white;font:16px/1.48 -apple-system,BlinkMacSystemFont,"Helvetica Neue",Arial,sans-serif;-webkit-font-smoothing:antialiased}
+main{max-width:932px;margin:auto;padding:28px 20px}
+.embedded main{padding:4px 0}
+h2,p{margin:0}
+h2{font-size:clamp(23px,3vw,30px);letter-spacing:-.035em;line-height:1.15}
+p{max-width:735px;color:#515154;margin-top:12px}
+form{margin-top:24px;padding:24px;background:#f5f5f7;border-radius:20px}
+.top,label,.line{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.top{flex-wrap:wrap}
+select,button,input{font:inherit;cursor:pointer;accent-color:#0071e3}
+button{color:#0066cc;padding:6px 0;background:none;border:0;font-size:14px}
+button:hover,a:hover{text-decoration:underline}
+select{max-width:100%;border:1px solid #c6c6ca;color:#1d1d1f;background:white;border-radius:10px;padding:9px;font-size:15px}
+.sliders,.results{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:28px}
+.sliders{margin-top:24px}
+label{font-weight:500;font-size:15px}
+output,strong{font-variant-numeric:tabular-nums}
+output{color:#0066cc;font-weight:600;white-space:nowrap}
+input{display:block;width:100%;margin:5px 0 0;height:30px}
+.small,summary{font-size:14px;color:#616165}
+.results{margin-top:24px;padding:22px 0;border-block:1px solid #dedee2;font-size:15px}
+.results strong{display:block;font-size:clamp(26px,4.6vw,42px);line-height:1.3;letter-spacing:-.04em}
+.results div:last-child{color:#0066cc}
+h3{margin:24px 0 0;font-size:19px;letter-spacing:-.02em}
+.line{padding-top:8px;font-size:15px}
+a,summary{cursor:pointer;color:#0066cc}
+summary{padding:14px 0 4px}
+details p{font-size:14px}
+:focus-visible{outline:2px solid #0071e3;outline-offset:3px}
+@media(max-width:680px){
+form{padding:16px}
+.sliders,.results{grid-template-columns:1fr;gap:12px}
+.results div{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.results{padding:16px 0}
+.line{flex-wrap:wrap;gap:2px}
+select{font-size:16px}
+}
+</style>
+<main>
+<h2>¿Qué cambiaría si se ofrecieran estatinas?</h2>
+<p>Este escenario compara dos formas de priorizar una revisión cardiovascular entre 1.911 adultos de 50 a 64 años sin infarto ni ictus previos. Una usa los datos clínicos y la otra añade la radiografía lumbar.</p>
+<form>
+<div class="top">
+<select id="endpoint" aria-label="Causa de muerte a diez años">
+<option value="vascular_10y">Mortalidad vascular</option>
+<option value="circulatory_10y">Mortalidad circulatoria</option>
+</select>
+<button type="reset">Restablecer</button>
+</div>
+<div class="sliders">
+<div><label for="percent">Personas priorizadas <output id="quota"></output></label>
+<input id="percent" type="range" min="5" max="30" step="5" value="10"></div>
+<div><label for="uptake">Tratamiento adicional <output id="use"></output></label>
+<input id="uptake" type="range" min="0" max="100" step="5" value="50"></div>
+<div><label for="effect">Reducción relativa <output id="rrr"></output></label>
+<input id="effect" type="range" min="0" max="30" step="1" value="12"></div>
+</div>
+<p class="small" id="assumptions"></p>
+</form>
+<h3>Lo observado en diez años</h3>
+<p id="observed"></p>
+<p class="small" id="paired"></p>
+<section aria-live="polite" aria-atomic="true">
+<h3>Muertes que se evitarían según estos supuestos</h3>
+<p class="small">Promedio estimado por cada 1.000 personas evaluadas en diez años.</p>
+<div class="results">
+<div>Solo clínica<strong id="base"></strong></div>
+<div>Clínica e imagen<strong id="image"></strong></div>
+<div>Diferencia<strong id="delta"></strong></div>
+</div>
+<p id="range"></p>
+</section>
+<p class="small" id="warning"></p>
+<details>
+<summary>Probabilidad de evitar al menos una muerte y método</summary>
+<p id="prob"></p>
+<p>Esta probabilidad corresponde al programa completo. No indica la probabilidad de salvar una vida adicional gracias a la imagen. Supone que las personas seleccionadas tienen la misma probabilidad media de beneficiarse y que sus resultados son independientes.</p>
+<p>El cálculo multiplica los fallecimientos observados entre los seleccionados por la proporción que iniciaría y mantendría el tratamiento gracias a la revisión y por la reducción relativa asumida. El resultado se escala a 1.000 personas evaluadas. El intervalo refleja solo la incertidumbre de la selección con ambos supuestos fijos.</p>
+<p>El 12 % inicial procede del resultado global de <a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC3437972/" target="_blank" rel="noopener">CTT (2012)</a> para mortalidad vascular por cada 1 mmol/L de reducción del colesterol LDL. La población, las causas de muerte y el seguimiento difieren de NHANES II. El 50 % de tratamiento adicional es hipotético.</p>
+</details>
+<noscript>Activa JavaScript para explorar los escenarios.</noscript>
+</main>
+<script id="data" type="application/json">[{"percent": 5, "alerts": 96, "shared": 58, "clinical_hits": 13, "image_hits": 14, "hits_in_both": 11, "hits_added": 3, "hits_displaced": 2, "endpoint": "vascular_10y", "n": 1911, "cases": 58, "delta": 0.523286237571952, "lo": -2.818791757656898, "hi": 3.865364232800802}, {"percent": 10, "alerts": 191, "shared": 133, "clinical_hits": 22, "image_hits": 22, "hits_in_both": 19, "hits_added": 3, "hits_displaced": 3, "endpoint": "vascular_10y", "n": 1911, "cases": 58, "delta": 0.0, "lo": -3.021511517394755, "hi": 3.021511517394755}, {"percent": 15, "alerts": 287, "shared": 206, "clinical_hits": 26, "image_hits": 27, "hits_in_both": 22, "hits_added": 5, "hits_displaced": 4, "endpoint": "vascular_10y", "n": 1911, "cases": 58, "delta": 0.523286237571952, "lo": -3.8244931455134346, "hi": 4.871065620657339}, {"percent": 20, "alerts": 382, "shared": 289, "clinical_hits": 29, "image_hits": 34, "hits_in_both": 25, "hits_added": 9, "hits_displaced": 4, "endpoint": "vascular_10y", "n": 1911, "cases": 58, "delta": 2.6164311878597584, "lo": -1.7803478250888265, "hi": 7.013210200808343}, {"percent": 25, "alerts": 478, "shared": 378, "clinical_hits": 32, "image_hits": 38, "hits_in_both": 29, "hits_added": 9, "hits_displaced": 3, "endpoint": "vascular_10y", "n": 1911, "cases": 58, "delta": 3.139717425431712, "lo": -1.2188368934200113, "hi": 7.498271744283436}, {"percent": 30, "alerts": 573, "shared": 466, "clinical_hits": 37, "image_hits": 43, "hits_in_both": 35, "hits_added": 8, "hits_displaced": 2, "endpoint": "vascular_10y", "n": 1911, "cases": 58, "delta": 3.139717425431712, "lo": -1.560521310186675, "hi": 7.839956161050099}, {"percent": 5, "alerts": 96, "shared": 65, "clinical_hits": 14, "image_hits": 13, "hits_in_both": 11, "hits_added": 2, "hits_displaced": 3, "endpoint": "circulatory_10y", "n": 1911, "cases": 78, "delta": -0.523286237571952, "lo": -3.8422167830880554, "hi": 2.7956443079441513}, {"percent": 10, "alerts": 191, "shared": 125, "clinical_hits": 23, "image_hits": 27, "hits_in_both": 20, "hits_added": 7, "hits_displaced": 3, "endpoint": "circulatory_10y", "n": 1911, "cases": 78, "delta": 2.0931449502878063, "lo": -2.750714342959541, "hi": 6.937004243535154}, {"percent": 15, "alerts": 287, "shared": 210, "clinical_hits": 31, "image_hits": 34, "hits_in_both": 29, "hits_added": 5, "hits_displaced": 2, "endpoint": "circulatory_10y", "n": 1911, "cases": 78, "delta": 1.569858712715856, "lo": -2.5422294702300334, "hi": 5.681946895661746}, {"percent": 20, "alerts": 382, "shared": 295, "clinical_hits": 36, "image_hits": 42, "hits_in_both": 32, "hits_added": 10, "hits_displaced": 4, "endpoint": "circulatory_10y", "n": 1911, "cases": 78, "delta": 3.139717425431712, "lo": -2.0787689724966043, "hi": 8.358203823360029}, {"percent": 25, "alerts": 478, "shared": 383, "clinical_hits": 42, "image_hits": 49, "hits_in_both": 38, "hits_added": 11, "hits_displaced": 4, "endpoint": "circulatory_10y", "n": 1911, "cases": 78, "delta": 3.663003663003664, "lo": -1.5788205115276686, "hi": 8.904827837534997}, {"percent": 30, "alerts": 573, "shared": 471, "clinical_hits": 47, "image_hits": 56, "hits_in_both": 45, "hits_added": 11, "hits_displaced": 2, "endpoint": "circulatory_10y", "n": 1911, "cases": 78, "delta": 4.709576138147565, "lo": -2.122544904488975, "hi": 11.541697180784105}]</script>
+<script>
+const data=JSON.parse(document.getElementById('data').textContent);
+const el=id=>document.getElementById(id);
+const set=(id,text)=>{el(id).textContent=text};
+const fmt=(x,n=3)=>x.toFixed(n).replace('.',',').replace('-','−');
+const sign=x=>(x>0?'+':'')+fmt(x);
+function render(){
+  const pct=Number(el('percent').value), uptake=Number(el('uptake').value), effect=Number(el('effect').value);
+  const r=data.find(d=>d.endpoint===el('endpoint').value && d.percent===pct);
+  const factor=uptake*effect/10000;
+  set('quota',pct+' %'); set('use',uptake+' %'); set('rrr',effect+' %');
+  set('assumptions','El escenario supone que el '+uptake+' % de las personas priorizadas empezaría y mantendría el tratamiento gracias a la revisión. Su riesgo de morir por la causa seleccionada se reduciría un '+effect+' % en términos relativos.');
+  set('observed','De las '+r.cases+' personas que fallecieron por estas causas, la selección clínica incluyó a '+r.clinical_hits+' y la que incorporó la imagen, a '+r.image_hits+'. Cada estrategia priorizó a '+r.alerts+' personas.');
+  set('paired','Las listas coincidieron en '+r.shared+' personas. Entre quienes fallecieron, '+r.hits_in_both+' figuraban en ambas listas, '+r.hits_displaced+' solo en la clínica y '+r.hits_added+' solo en la que usó la imagen.');
+  set('base',fmt(1000*r.clinical_hits/r.n*factor));
+  set('image',fmt(1000*r.image_hits/r.n*factor));
+  set('delta',sign(r.delta*factor));
+  set('range',factor===0?'Sin tratamiento adicional o sin efecto, el beneficio simulado es cero en ambas estrategias.':'Al aplicar estos supuestos al intervalo de confianza del 95 % de la diferencia observada, el cambio va de '+sign(r.lo*factor)+' a '+sign(r.hi*factor)+' muertes evitadas por 1.000. El intervalo incluye el cero.');
+  set('warning','La simulación no demuestra que se evitara ninguna muerte.'+(r.endpoint==='circulatory_10y'?' La categoría circulatoria incluye más causas que la vascular. Aplicarles la misma reducción es una extrapolación adicional.':''));
+  const prob=hits=>fmt(-100*Math.expm1(pct*10*Math.log1p(-factor*hits/r.alerts)),1)+' %';
+  set('prob','Con '+pct*10+' revisiones por cada 1.000 personas, la probabilidad estimada sería del '+prob(r.clinical_hits)+' con datos clínicos y del '+prob(r.image_hits)+' al añadir la radiografía.');
+}
+document.querySelector('form').oninput=render;
+document.querySelector('form').onreset=()=>requestAnimationFrame(render);
+render();
+if(window!==window.parent){
+  document.documentElement.classList.add('embedded');
+  new ResizeObserver(()=>parent.postMessage({type:'nhanes-height',height:document.querySelector('main').offsetHeight},location.origin)).observe(document.querySelector('main'));
+}
+</script>
+</html>

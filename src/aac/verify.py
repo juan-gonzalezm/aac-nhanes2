@@ -31,38 +31,56 @@ def verify_results_tree(results_dir: Path, require_vision: bool = True) -> None:
         assert set(loc["split"]) == {"val", "test"} and (loc["pass_ge_05"] <= loc["total"]).all()
         abl = pd.read_csv(results_dir / "vision/spatial_head_ablation.csv")
         assert len(abl) == 2 and abl["AP280"].between(0, 1).all()
+        kcv = pd.read_csv(results_dir / "vision/kauppila_dev_cv.csv")
+        assert len(kcv) == 1 and int(kcv["n_dev"].iloc[0]) == 348 and kcv["r2_original_scale"].between(0, 1).all()
 
-    # 3. Prognosis tables
+    # 3. Primary annotation-free prognosis tables
     sc = pd.read_csv(prog / "screening.csv")
     assert (sc["cases"] > 0).all()
     assert (sc["hits"] + 1e-8 >= 0).all() and (sc["hits"] - 1e-8 <= np.minimum(sc["cases"], sc["alerts"])).all()
     assert np.array_equal(sc["alerts"], np.round(sc["n"] * sc["budget"]))
     assert np.allclose(sc["hits"] * 1000.0 / sc["n"], sc["hits_per_1000"])
-    assert sc.groupby(["cohort", "mode", "endpoint", "model"])["hits"].apply(lambda z: (z.diff().dropna() >= -1e-8).all()).all()
+    assert sc.groupby(["cohort", "endpoint", "model"])["hits"].apply(lambda z: (z.diff().dropna() >= -1e-8).all()).all()
 
     af = pd.read_csv(prog / "audit_folds.csv")
     assert len(af) == 100 and (af["shared_psu"] == 0).all()
 
     brr = pd.read_csv(prog / "brr.csv")
     assert (brr["lo"] <= brr["hi"]).all()
-    # Cross-check every BRR point delta against screening.csv
-    sc_nested = sc[sc["mode"] == "nested"]
+    # Cross-check BRR point deltas against screening.csv for metrics present in screening.csv
     for row in brr.itertuples():
+        if row.metric not in sc.columns:
+            continue
         b_use = row.budget if row.budget > 0 else 0.10
-        sl = sc_nested[
-            (sc_nested["cohort"] == row.cohort)
-            & (sc_nested["endpoint"] == row.endpoint)
-            & (sc_nested["budget"] == b_use)
+        sl = sc[
+            (sc["cohort"] == row.cohort)
+            & (sc["endpoint"] == row.endpoint)
+            & (sc["budget"] == b_use)
         ].set_index("model")
         expected = sl.loc[row.model, row.metric] - sl.loc[row.reference, row.metric]
         assert np.isclose(expected, row.delta, atol=1e-7), f"BRR mismatch on {row}"
 
-    sv = pd.read_csv(prog / "survival.csv")
-    assert sv["c_index"].between(0, 1).all() and sv["auc10"].between(0, 1).all()
-    sr = pd.read_csv(prog / "survival_refit.csv")
-    assert len(sr) == 12 and (sr["lo"] <= sr["hi"]).all()
+    sv = pd.read_csv(prog / "survival_contrasts.csv")
+    assert len(sv) == 27 and sv["ref_c"].between(0, 1).all() and sv["model_c"].between(0, 1).all()
+    assert (sv["lo"] <= sv["hi"]).all() and np.allclose(sv["model_c"] - sv["ref_c"], sv["delta"], atol=1e-7)
 
-    # 4. Specificity tables
+    stab = pd.read_csv(prog / "stability.csv")
+    assert len(stab) == 12 and stab["n_positive"].between(0, 30).all()
+
+    # 4. Weak-supervision ablation tables
+    abw = pd.read_csv(prog / "ablation_weak_supervision.csv")
+    assert len(abw) == 36 and (abw["lo"] <= abw["hi"]).all()
+    assert np.allclose(abw["model_c_index"] - abw["ref_c_index"], abw["delta"], atol=1e-7)
+
+    abs10 = pd.read_csv(prog / "ablation_screening_10pct.csv")
+    assert len(abs10) == 42 and abs10["auc"].between(0, 1).all()
+    assert np.allclose(abs10["hits"] * 1000.0 / abs10["n"], abs10["hits_per_1000"])
+
+    # 5. Specificity tables
+    ags = pd.read_csv(spec / "age_gap_specificity.csv")
+    assert len(ags) == 50 and (ags["lo"] <= ags["hi"]).all()
+    rsc = pd.read_csv(spec / "residual_signal_comparison.csv")
+    assert len(rsc) == 24 and (rsc["lo"] <= rsc["hi"]).all()
     chk = pd.read_csv(spec / "checks.csv")
     assert (chk["status"] == "ok").all()
     jk = pd.read_csv(spec / "jackknife_refit.csv")

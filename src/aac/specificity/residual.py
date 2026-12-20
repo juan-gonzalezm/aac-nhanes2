@@ -193,10 +193,7 @@ def run_all_specificity(out_dir: Path) -> None:
     d["smoke_peak"] = ah["peak"].where(ah["peak"].between(0, 97) & (ah["peak"] != 88)).mask(d["ever"] == 2, 0)
     d["smoke_daily"] = ah["daily"].where(ah["daily"].between(0, 97) & (ah["daily"] != 88)).mask(d["smoke"] == 0, 0)
 
-    sub = d.dropna(subset=CLINICAL_ALL_COLS).copy()
-    assert len(sub) == 4900
-
-    # 4. Cause-specific Cox mortality associations (unweighted, survey-weighted, extended smoking)
+    # 4. Annotation-free apparent age-gap specificity across views (zero mortality & zero AAC labels)
     ep_map = [
         ("vascular", "ascvd"),
         ("ihd", "ihd"),
@@ -205,112 +202,119 @@ def run_all_specificity(out_dir: Path) -> None:
         ("cancer", "cancer"),
         ("all_cause", "death"),
     ]
-    hr_rows = []
-    for spec_name, extra_cols, weighted in [
-        ("clinical", [], False),
-        ("clinical_weighted", [], True),
-        ("clinical_smoking_ext", ["smoke_duration", "smoke_peak", "smoke_daily"], False),
-    ]:
-        f = sub.dropna(subset=extra_cols) if extra_cols else sub
-        cols = CLINICAL_ALL_COLS + extra_cols + ["age_gap_blurred", "focal_residual"]
-        r_store = {}
-        for ep_name, ep_col in ep_map:
-            b, u = _fit_cox_or_logit(f, cols, ep_col, kind="cox", weighted=weighted)
-            for term, idx_c in (("age_gap_blurred", -2), ("focal_residual", -1)):
-                hr, lo, hi, pval = ratio_ci_from_influence(float(b[idx_c]), u[:, idx_c], f["psu"].to_numpy(), strata_ids=st.strata)
-                hr_rows.append(
-                    {
-                        "model": spec_name,
-                        "endpoint": ep_name,
-                        "term": term,
-                        "n": len(f),
-                        "events": int(f[ep_col].sum()),
-                        "hr": hr,
-                        "lo": lo,
-                        "hi": hi,
-                        "p": pval,
-                    }
-                )
-            r_store[ep_name] = (float(b[-1]), u[:, -1])
-        # Direct cause ratios for focal_residual
-        for num_ep, den_ep in (("vascular", "respiratory"), ("ihd", "respiratory")):
-            bn, un = r_store[num_ep]
-            bd, ud = r_store[den_ep]
-            rat, lo, hi, pval = ratio_ci_from_influence(bn - bd, un - ud, f["psu"].to_numpy(), strata_ids=st.strata)
-            hr_rows.append(
-                {
-                    "model": spec_name,
-                    "endpoint": f"{num_ep}/{den_ep}",
-                    "term": "focal_residual",
-                    "n": len(f),
-                    "events": None,
-                    "hr": rat,
-                    "lo": lo,
-                    "hi": hi,
-                    "p": pval,
-                }
-            )
-    pd.DataFrame(hr_rows).to_csv(out_dir / "cause_specific_hr.csv", index=False)
 
-    # 5. Cross-sectional phenotypes: ECG ischemic injury & chest X-ray emphysema
-    pheno_rows = []
-    for sample_name, mask in [
-        ("available", pd.Series(True, index=sub.index)),
-        ("common_ecg_chest", sub["ecg_injury"].notna() & sub["chest_emphysema"].notna()),
+    def _fit_decorr_gap(X_view: np.ndarray) -> np.ndarray:
+        age_hat = np.zeros(st.N, dtype=float)
+        G_v = np.zeros(st.N, dtype=float)
+        a_v, a2_v, s_v = d["a"].to_numpy(float), d["a2"].to_numpy(float), d["female"].to_numpy(float)
+        D_v = np.column_stack([a_v, a2_v, s_v, a_v * s_v])
+        for tr, te in foldset:
+            age_hat[te] = _fit_age_ridge(X_view, age, tr, te)
+            ga = np.zeros(st.N, dtype=float)
+            ga[te] = age_hat[te]
+            for i_tr, i_te in _psu_folds(tr, psu, 4):
+                ga[i_te] = _fit_age_ridge(X_view, age, i_tr, i_te)
+            gap = (ga - age) / 10.0
+            G_v[te] = (gap - LinearRegression().fit(D_v[tr], gap[tr]).predict(D_v))[te]
+        return G_v
+
+    for vname in ("full_xray", "aorta_blurred", "anterior_band", "vertebral_band"):
+        d[f"G_{vname}"] = _fit_decorr_gap(st.emb_views[vname])
+    gb = d["G_aorta_blurred"].to_numpy(float)
+    gf = d["G_full_xray"].to_numpy(float)
+    E_age = _design_age_gap(d, gb)
+    R_age_excess = np.zeros(st.N, dtype=float)
+    for tr, te in foldset:
+        R_age_excess[te] = (gf - LinearRegression().fit(E_age[tr], gf[tr]).predict(E_age))[te]
+    d["R_aortic_age_excess"] = R_age_excess
+
+    sub = d.dropna(subset=CLINICAL_ALL_COLS).copy()
+    assert len(sub) == 4900
+
+    spec_rows = []
+    f_comm = sub.dropna(subset=["ecg_injury", "chest_emphysema"])
+    for model_label, extra_terms in [
+        ("G_full_xray", ["G_full_xray"]),
+        ("G_aorta_blurred", ["G_aorta_blurred"]),
+        ("G_anterior_band", ["G_anterior_band"]),
+        ("G_vertebral_band", ["G_vertebral_band"]),
+        ("joint_blur_plus_excess", ["G_aorta_blurred", "R_aortic_age_excess"]),
     ]:
+        cols = CLINICAL_ALL_COLS + extra_terms
+        term_name = extra_terms[-1]
         store = {}
-        for ep_name in ("ecg_injury", "ecg_major", "chest_emphysema"):
-            f = sub[mask].dropna(subset=[ep_name])
-            cols = CLINICAL_ALL_COLS + ["age_gap_blurred", "focal_residual"]
-            b, u = _fit_cox_or_logit(f, cols, ep_name, kind="logit")
-            for term, idx_c in (("age_gap_blurred", -2), ("focal_residual", -1)):
-                est_or, lo, hi, pval = ratio_ci_from_influence(float(b[idx_c]), u[:, idx_c], f["psu"].to_numpy(), strata_ids=st.strata)
-                pheno_rows.append(
-                    {
-                        "sample": sample_name,
-                        "phenotype": ep_name,
-                        "term": term,
-                        "n": len(f),
-                        "positive": int(f[ep_name].sum()),
-                        "or": est_or,
-                        "lo": lo,
-                        "hi": hi,
-                        "p": pval,
-                    }
-                )
-            rg_or, lo, hi, pval = ratio_ci_from_influence(float(b[-1] - b[-2]), u[:, -1] - u[:, -2], f["psu"].to_numpy(), strata_ids=st.strata)
-            pheno_rows.append(
+        for ep_name, ep_col in ep_map:
+            b, u = _fit_cox_or_logit(sub, cols, ep_col, kind="cox")
+            hr, lo, hi, pval = ratio_ci_from_influence(float(b[-1]), u[:, -1], sub["psu"].to_numpy(), strata_ids=st.strata)
+            spec_rows.append(
                 {
-                    "sample": sample_name,
-                    "phenotype": ep_name,
-                    "term": "residual_over_age_gap",
-                    "n": len(f),
-                    "positive": int(f[ep_name].sum()),
-                    "or": rg_or,
+                    "model": model_label,
+                    "term": term_name,
+                    "endpoint": ep_name,
+                    "kind": "cox",
+                    "n": len(sub),
+                    "events": float(sub[ep_col].sum()),
+                    "ratio": hr,
                     "lo": lo,
                     "hi": hi,
                     "p": pval,
                 }
             )
-            store[ep_name] = (float(b[-1]), u[:, -1], f["psu"].to_numpy())
-        if sample_name == "common_ecg_chest":
-            b1, u1, p1 = store["ecg_injury"]
-            b2, u2, _ = store["chest_emphysema"]
-            rat, lo, hi, pval = ratio_ci_from_influence(b1 - b2, u1 - u2, p1, strata_ids=st.strata)
-            pheno_rows.append(
+            store[ep_name] = (float(b[-1]), u[:, -1])
+        bn, un = store["vascular"]
+        bd, ud = store["respiratory"]
+        rat, lo, hi, pval = ratio_ci_from_influence(bn - bd, un - ud, sub["psu"].to_numpy(), strata_ids=st.strata)
+        spec_rows.append(
+            {
+                "model": model_label,
+                "term": term_name,
+                "endpoint": "vascular/respiratory",
+                "kind": "ratio",
+                "n": len(sub),
+                "events": None,
+                "ratio": rat,
+                "lo": lo,
+                "hi": hi,
+                "p": pval,
+            }
+        )
+        p_store = {}
+        for phen in ("ecg_injury", "chest_emphysema"):
+            b, u = _fit_cox_or_logit(f_comm, cols, phen, kind="logit")
+            est_or, lo, hi, pval = ratio_ci_from_influence(float(b[-1]), u[:, -1], f_comm["psu"].to_numpy(), strata_ids=st.strata)
+            spec_rows.append(
                 {
-                    "sample": sample_name,
-                    "phenotype": "ecg_injury/chest_emphysema",
-                    "term": "focal_residual",
-                    "n": len(p1),
-                    "positive": None,
-                    "or": rat,
+                    "model": model_label,
+                    "term": term_name,
+                    "endpoint": phen,
+                    "kind": "logit",
+                    "n": len(f_comm),
+                    "events": float(f_comm[phen].sum()),
+                    "ratio": est_or,
                     "lo": lo,
                     "hi": hi,
                     "p": pval,
                 }
             )
-    pd.DataFrame(pheno_rows).to_csv(out_dir / "phenotypes.csv", index=False)
+            p_store[phen] = (float(b[-1]), u[:, -1])
+        b1, u1 = p_store["ecg_injury"]
+        b2, u2 = p_store["chest_emphysema"]
+        rat, lo, hi, pval = ratio_ci_from_influence(b1 - b2, u1 - u2, f_comm["psu"].to_numpy(), strata_ids=st.strata)
+        spec_rows.append(
+            {
+                "model": model_label,
+                "term": term_name,
+                "endpoint": "ecg_injury/chest_emphysema",
+                "kind": "ratio",
+                "n": len(f_comm),
+                "events": None,
+                "ratio": rat,
+                "lo": lo,
+                "hi": hi,
+                "p": pval,
+            }
+        )
+    pd.DataFrame(spec_rows).to_csv(out_dir / "age_gap_specificity.csv", index=False)
 
     # 6. Full-refit 64-PSU paired jackknife with tie-aware C-index and tie-averaged 10% alerts (Fixes D2)
     X_occ = views["aorta_blurred"]

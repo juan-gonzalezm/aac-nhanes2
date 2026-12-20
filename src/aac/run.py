@@ -22,28 +22,32 @@ def main():
 
     out_root = args.output.resolve()
     out_root.mkdir(parents=True, exist_ok=True)
+    vision_dir = out_root / "vision"
     prog_dir = out_root / "prognosis"
     spec_dir = out_root / "specificity"
+    vision_dir.mkdir(exist_ok=True)
     prog_dir.mkdir(exist_ok=True)
     spec_dir.mkdir(exist_ok=True)
 
+    from .prognosis.ablation import run_weak_supervision_ablation
     from .prognosis.data import export_cohort_summary
     from .prognosis.screen import run_all_screening
     from .prognosis.survival import run_all_survival
     from .specificity.residual import run_all_specificity
     from .verify import verify_results_tree
 
-    print("1/4 Exporting cohort summary...", flush=True)
+    print("1/5 Exporting cohort summary...", flush=True)
     export_cohort_summary(prog_dir)
-    print("2/4 Running nested screening, BRR (64), and stability (30)...", flush=True)
+    print("2/5 Running annotation-free screening, BRR (64), and stability (30)...", flush=True)
     run_all_screening(prog_dir)
-    print("3/4 Running nested survival and refit jackknife (64)...", flush=True)
+    print("3/5 Running annotation-free survival contrasts and jackknife (64)...", flush=True)
     run_all_survival(prog_dir)
-    print("4/4 Running specificity, phenotypes, and residual jackknife (64)...", flush=True)
+    print("4/5 Running anatomical specificity, age-gap contrasts, and mask recoverability...", flush=True)
     run_all_specificity(spec_dir)
+    print("5/5 Running weak single-reader supervision ablation (Kauppila 0-24 and 28x10)...", flush=True)
+    run_weak_supervision_ablation(vision_dir, prog_dir, spec_dir)
 
     verify_results_tree(out_root, require_vision=False)
-    # Write SHA256SUMS for generated CSVs
     sums = []
     for p in sorted(out_root.rglob("*.csv")):
         h = hashlib.sha256(p.read_bytes()).hexdigest()

@@ -1,4 +1,4 @@
-"""Fixed-budget screening, 64-replicate Hadamard BRR, 30-split stability, and fold audit."""
+"""Annotation-free fixed-budget screening, 64-rep Hadamard BRR, 30-split stability, and fold audit."""
 
 from pathlib import Path
 
@@ -9,30 +9,28 @@ from scipy.special import expit
 from scipy.stats import t as student_t
 from sklearn.metrics import mean_absolute_error, r2_score, roc_auc_score
 
-from ..survey import fold_quotas, logistic_l2_fit, tie_averaged_hits
-from .data import CLINICAL_50_64_COLS, AGE_SEX_COLS, cohort_indices, load_study
+from ..survey import logistic_l2_fit, tie_averaged_hits
+from .data import AGE_SEX_COLS, CLINICAL_50_64_COLS, cohort_indices, load_study
 from .nested import AGE_ALPHAS, fit_nested_stage1, outer_psu_folds, weighted_ridge_press
 
 ENDPOINTS = ("all_cause_10y", "circulatory_10y", "vascular_10y")
 ENDPOINT_COLS = ("dead10", "cv10", "ascvd10")
-MODEL_NAMES = ("baseline", "supervised_aac", "global_embeddings", "combined")
+MODEL_NAMES = ("baseline", "age_gap_only", "aorta_blurred", "full_xray", "three_view")
 BUDGETS = np.array([0.05, 0.10, 0.15, 0.20, 0.25, 0.30], dtype=float)
 
 
-def _design_baseline(cohort_name: str, ix: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+def _design_baseline(cohort_name: str, ix: np.ndarray) -> np.ndarray:
     st = load_study()
     sub = st.df.iloc[ix]
-    a = sub["a"].to_numpy(float)
     if cohort_name == "age_sex_50_64":
+        a = sub["a"].to_numpy(float)
         a2 = sub["a2"].to_numpy(float)
         hinge = np.maximum(a - 0.5, 0.0)
         fem = sub["female"].to_numpy(float)
-        X = np.column_stack([a, a2, hinge, fem, fem * a, fem * a2, fem * hinge])
-    elif cohort_name == "clinical_50_64":
-        X = sub[CLINICAL_50_64_COLS].to_numpy(float)
-    else:
-        X = sub[AGE_SEX_COLS].to_numpy(float)
-    return X, a
+        return np.column_stack([a, a2, hinge, fem, fem * a, fem * a2, fem * hinge])
+    if cohort_name == "clinical_50_64":
+        return sub[CLINICAL_50_64_COLS].to_numpy(float)
+    return sub[AGE_SEX_COLS].to_numpy(float)
 
 
 def _weighted_standardize(v: np.ndarray, tr_mask: np.ndarray, w_sub: np.ndarray) -> np.ndarray:
@@ -42,58 +40,66 @@ def _weighted_standardize(v: np.ndarray, tr_mask: np.ndarray, w_sub: np.ndarray)
     return (v - mu) / np.maximum(sd, 1e-8)
 
 
-def evaluate_screening(cohort_name: str, folds_sub: np.ndarray, H: np.ndarray, weights_all: np.ndarray):
-    """Fit Stage-2 L2 logistic models per outer fold and return (stats, probs).
-
-    stats has shape (3 endpoints, 4 models, 2 + 6 budgets):
-      [auc, brier, hits_per_1000 @ budgets...]
-    """
-    st = load_study()
-    ix = cohort_indices(cohort_name)
-    X_base, age_c = _design_baseline(cohort_name, ix)
-    sup_aac = st.df.iloc[ix][["focal_score", "extent_score"]].to_numpy(float)
-    Y = st.df.iloc[ix][list(ENDPOINT_COLS)].to_numpy(float)
-    w_sub = np.asarray(weights_all[ix], dtype=float)
-    n_eff = float(w_sub.sum())
-
-    # Allocate exact per-fold quotas respecting replicate weights
+def _allocate_quotas(folds_sub: np.ndarray, w_sub: np.ndarray, budgets: np.ndarray) -> np.ndarray:
     fold_counts = np.array([int(round(w_sub[folds_sub == j].sum())) for j in range(5)], dtype=int)
-    quotas = np.zeros((len(BUDGETS), 5), dtype=float)
-    total_q = np.round(fold_counts.sum() * BUDGETS).astype(int)
-    raw = np.outer(BUDGETS, fold_counts)
+    quotas = np.zeros((len(budgets), 5), dtype=float)
+    total_q = np.round(fold_counts.sum() * budgets).astype(int)
+    raw = np.outer(budgets, fold_counts)
     q_floor = np.floor(raw).astype(int)
     rem = raw - q_floor
-    for r in range(len(BUDGETS)):
+    for r in range(len(budgets)):
         need = int(total_q[r] - q_floor[r].sum())
         if need > 0:
             order = np.lexsort((np.arange(5), -rem[r]))
             q_floor[r, order[:need]] += 1
         quotas[r] = q_floor[r]
+    return quotas
 
-    scores = np.zeros((3, 4, len(ix)), dtype=float)
+
+def evaluate_screening(
+    cohort_name: str,
+    folds_sub: np.ndarray,
+    H_three: np.ndarray,
+    H_full: np.ndarray,
+    H_blur: np.ndarray,
+    weights_all: np.ndarray,
+) -> np.ndarray:
+    """Fit Stage-2 L2 logistic models per outer fold for annotation-free views.
+
+    Returns stats with shape (3 endpoints, 5 models, 2 + 6 budgets):
+      [auc, brier, hits_per_1000 @ budgets...]
+    """
+    st = load_study()
+    ix = cohort_indices(cohort_name)
+    X_base = _design_baseline(cohort_name, ix)
+    Y = st.df.iloc[ix][list(ENDPOINT_COLS)].to_numpy(float)
+    w_sub = np.asarray(weights_all[ix], dtype=float)
+    n_eff = float(w_sub.sum())
+    quotas = _allocate_quotas(folds_sub, w_sub, BUDGETS)
+
+    scores = np.zeros((3, len(MODEL_NAMES), len(ix)), dtype=float)
     for j in range(5):
         tr_mask = (folds_sub != j) & (w_sub > 0)
         te_idx = np.flatnonzero(folds_sub == j)
         xb = _weighted_standardize(X_base, tr_mask, w_sub) if cohort_name == "clinical_50_64" else X_base
         base_mat = np.column_stack([np.ones(len(ix)), xb])
-        hh = H[j].astype(float)
-        # Models: baseline, supervised_aac, global_embeddings, combined
-        extras = [None, sup_aac, hh[:, :3], np.column_stack([sup_aac, hh[:, :2]])]
+        extras = [
+            None,
+            H_three[j, :, :1].astype(float),  # age_gap_only (zero mortality labels in stage 1)
+            H_blur[j, :, :3].astype(float),   # aorta_blurred
+            H_full[j, :, :3].astype(float),   # full_xray
+            H_three[j, :, :3].astype(float),  # three_view
+        ]
         for m, extra in enumerate(extras):
-            if extra is None:
-                Xmat = base_mat
-            else:
-                if cohort_name == "all_adults":
-                    extra = np.column_stack([extra, extra[:, :2] * age_c[:, None]])
-                Xmat = np.column_stack([base_mat, _weighted_standardize(extra, tr_mask, w_sub)])
+            Xmat = base_mat if extra is None else np.column_stack([base_mat, _weighted_standardize(extra, tr_mask, w_sub)])
             for e in range(3):
                 beta = logistic_l2_fit(Xmat[tr_mask], Y[tr_mask, e], weights=w_sub[tr_mask], lam=2.0)
                 scores[e, m, te_idx] = Xmat[te_idx] @ beta
 
-    stats = np.zeros((3, 4, 2 + len(BUDGETS)), dtype=float)
+    stats = np.zeros((3, len(MODEL_NAMES), 2 + len(BUDGETS)), dtype=float)
     active = w_sub > 0
     for e in range(3):
-        for m in range(4):
+        for m in range(len(MODEL_NAMES)):
             sc = scores[e, m]
             pr = expit(sc)
             stats[e, m, 0] = roc_auc_score(Y[active, e], sc[active], sample_weight=w_sub[active])
@@ -104,7 +110,7 @@ def evaluate_screening(cohort_name: str, folds_sub: np.ndarray, H: np.ndarray, w
                     continue
                 hits = tie_averaged_hits(sc[fmask], Y[fmask, e], quotas[:, j], weights=w_sub[fmask])
                 stats[e, m, 2:] += hits * 1000.0 / n_eff
-    return stats, expit(scores)
+    return stats
 
 
 def run_age_prediction_benchmark(out_dir: Path) -> None:
@@ -151,10 +157,9 @@ def run_fold_audit_and_invariance(out_dir: Path, H_cache: dict[str, np.ndarray])
         columns=["cohort", "outer", "heldout", "n_training", "n_test", "n_scored", "shared_psu"],
     ).to_csv(out_dir / "audit_folds.csv", index=False)
 
-    # Adversarial negative control: flip outer fold 0 mortality outcomes in memory
     w1 = np.ones(st.N, dtype=float)
     for cname in ("age_sex_50_64", "clinical_50_64"):
-        ix, folds = outer_psu_folds(cname)
+        _, folds = outer_psu_folds(cname)
         q = H_cache[cname]
         loc = folds == 0
         backup = st.Y_mort[loc].copy()
@@ -169,79 +174,75 @@ def run_fold_audit_and_invariance(out_dir: Path, H_cache: dict[str, np.ndarray])
 
 
 def run_all_screening(out_dir: Path) -> None:
-    """Run point screening, fold audit, age benchmark, 64-rep BRR, and 30-split stability."""
+    """Run annotation-free point screening, fold audit, age benchmark, 64-rep BRR, and 30-split stability."""
     st = load_study()
     out_dir.mkdir(parents=True, exist_ok=True)
     w1 = np.ones(st.N, dtype=float)
 
     run_age_prediction_benchmark(out_dir)
 
-    screen_rows = []
-    point_stats = {}
-    H_cache = {}
-    for cname in ("age_sex_50_64", "clinical_50_64", "all_adults"):
-        ix, folds = outer_psu_folds(cname)
-        modes = ("nested", "subcohort_only") if cname != "all_adults" else ("nested",)
-        for mode in modes:
-            H = fit_nested_stage1(cname, w1, restrict_to_cohort=(mode == "subcohort_only"))
-            if mode == "nested":
-                H_cache[cname] = H
-            stats, _ = evaluate_screening(cname, folds[ix], H, w1)
-            if mode == "nested":
-                point_stats[cname] = stats
-            Y = st.df.iloc[ix][list(ENDPOINT_COLS)].to_numpy(float)
-            for e, ep in enumerate(ENDPOINTS):
-                cases = int(Y[:, e].sum())
-                for m, mname in enumerate(MODEL_NAMES):
-                    for b_i, b in enumerate(BUDGETS):
-                        h1000 = float(stats[e, m, 2 + b_i])
-                        ref1000 = float(stats[e, 0, 2 + b_i])
-                        screen_rows.append(
-                            {
-                                "cohort": cname,
-                                "mode": mode,
-                                "endpoint": ep,
-                                "n": len(ix),
-                                "cases": cases,
-                                "model": mname,
-                                "budget": float(b),
-                                "alerts": int(round(b * len(ix))),
-                                "auc": float(stats[e, m, 0]),
-                                "brier": float(stats[e, m, 1]),
-                                "hits": h1000 * len(ix) / 1000.0,
-                                "hits_per_1000": h1000,
-                                "delta_vs_baseline": h1000 - ref1000,
-                            }
-                        )
-    pd.DataFrame(screen_rows).to_csv(out_dir / "screening.csv", index=False)
-    run_fold_audit_and_invariance(out_dir, H_cache)
-
-    # 64-replicate orthogonal Hadamard BRR on 32 strata (both stages refitted with fixed weighted PRESS)
     groups, gi = np.unique(st.psu, return_inverse=True)
     pair = groups.reshape(32, 2)
     assert np.all(pair[:, 0] // 10 == pair[:, 1] // 10)
     signs = hadamard(64)[:, 1:33]
     assert np.all(signs.sum(0) == 0) and np.array_equal(signs.T @ signs, 64 * np.eye(32))
 
-    # Contrasts: (candidate_idx, reference_idx)
-    contrast_pairs = [(1, 0), (2, 0), (3, 0), (3, 1), (3, 2)]
-    brr_rows = []
+    contrast_pairs = [(1, 0), (2, 0), (3, 0), (4, 0), (3, 2), (4, 1)]
     crit = float(student_t.ppf(0.975, 32))
+
+    screen_rows = []
+    brr_rows = []
+    H_cache = {}
     for cname in ("age_sex_50_64", "clinical_50_64"):
         ix, folds = outer_psu_folds(cname)
+        H3 = fit_nested_stage1(cname, w1)
+        Hf = fit_nested_stage1(cname, w1, X_emb=st.emb_views["full_xray"])
+        Hb = fit_nested_stage1(cname, w1, X_emb=st.emb_views["aorta_blurred"])
+        H_cache[cname] = H3
+
+        full_st = evaluate_screening(cname, folds[ix], H3, Hf, Hb, w1)
+        Y = st.df.iloc[ix][list(ENDPOINT_COLS)].to_numpy(float)
+        for e, ep in enumerate(ENDPOINTS):
+            cases = int(Y[:, e].sum())
+            for m, mname in enumerate(MODEL_NAMES):
+                for b_i, b in enumerate(BUDGETS):
+                    h1000 = float(full_st[e, m, 2 + b_i])
+                    screen_rows.append(
+                        {
+                            "cohort": cname,
+                            "endpoint": ep,
+                            "model": mname,
+                            "budget": float(b),
+                            "n": len(ix),
+                            "cases": cases,
+                            "alerts": int(round(b * len(ix))),
+                            "auc": float(full_st[e, m, 0]),
+                            "hits": h1000 * len(ix) / 1000.0,
+                            "hits_per_1000": h1000,
+                            "delta_vs_baseline": h1000 - float(full_st[e, 0, 2 + b_i]),
+                        }
+                    )
+
         rep_stats = []
         for rep_i, s in enumerate(signs):
             w_rep = np.c_[1 + s, 1 - s].ravel()[gi].astype(float)
             assert len(np.unique(folds[ix][w_rep[ix] > 0])) == 5
-            H_rep = fit_nested_stage1(cname, w_rep)
-            rep_stats.append(evaluate_screening(cname, folds[ix], H_rep, w_rep)[0])
+            rep_stats.append(
+                evaluate_screening(
+                    cname,
+                    folds[ix],
+                    fit_nested_stage1(cname, w_rep),
+                    fit_nested_stage1(cname, w_rep, X_emb=st.emb_views["full_xray"]),
+                    fit_nested_stage1(cname, w_rep, X_emb=st.emb_views["aorta_blurred"]),
+                    w_rep,
+                )
+            )
             if rep_i % 16 == 0:
                 print(f"BRR {cname}: {rep_i + 1}/64", flush=True)
-        R = np.stack(rep_stats)  # (64, 3, 4, 8)
-        full = point_stats[cname]
+        R = np.stack(rep_stats)
         for e, ep in enumerate(ENDPOINTS):
             for cand_i, ref_i in contrast_pairs:
-                delta = full[e, cand_i] - full[e, ref_i]
+                delta = full_st[e, cand_i] - full_st[e, ref_i]
                 se = np.sqrt(np.mean((R[:, e, cand_i] - R[:, e, ref_i] - delta) ** 2, axis=0))
                 margin = crit * se
                 metric_specs = [("auc", 0.0), ("brier", 0.0)] + [("hits_per_1000", float(b)) for b in BUDGETS]
@@ -257,47 +258,59 @@ def run_all_screening(out_dir: Path) -> None:
                             "delta": float(delta[idx_m]),
                             "lo": float(delta[idx_m] - margin[idx_m]),
                             "hi": float(delta[idx_m] + margin[idx_m]),
-                            "se": float(se[idx_m]),
                         }
                     )
-    pd.DataFrame(brr_rows).to_csv(out_dir / "brr.csv", index=False)
 
-    # 30 alternative PSU splits to separate fold-partition variability from sampling variance
+    pd.DataFrame(screen_rows).to_csv(out_dir / "screening.csv", index=False)
+    pd.DataFrame(brr_rows).to_csv(out_dir / "brr.csv", index=False)
+    run_fold_audit_and_invariance(out_dir, H_cache)
+
+    # 30 alternative PSU splits @ 10% for full_xray and three_view
     stab_raw = []
     for seed in range(31, 61):
         rng = np.random.default_rng(seed)
         f_alt = np.full(st.N, -1, dtype=int)
         for j, grp in enumerate(np.array_split(rng.permutation(st.psus), 5)):
             f_alt[np.isin(st.psu, grp)] = j
-        H_all = fit_nested_stage1("all_adults", w1, custom_folds=f_alt)
+        Hf_all = fit_nested_stage1("all_adults", w1, X_emb=st.emb_views["full_xray"], custom_folds=f_alt)
+        H3_all = fit_nested_stage1("all_adults", w1, custom_folds=f_alt)
         for cname in ("age_sex_50_64", "clinical_50_64"):
             ix = cohort_indices(cname)
-            st_alt, _ = evaluate_screening(cname, f_alt[ix], H_all[:, ix], w1)
-            for e, ep in enumerate(ENDPOINTS):
-                for m in (1, 2, 3):
-                    for b_i, b in enumerate(BUDGETS):
-                        stab_raw.append(
-                            {
-                                "seed": seed,
-                                "cohort": cname,
-                                "endpoint": ep,
-                                "model": MODEL_NAMES[m],
-                                "budget": float(b),
-                                "auc": float(st_alt[e, m, 0]),
-                                "delta_auc": float(st_alt[e, m, 0] - st_alt[e, 0, 0]),
-                                "delta_hits": float(st_alt[e, m, 2 + b_i] - st_alt[e, 0, 2 + b_i]),
-                                "vs_supervised": float(st_alt[e, m, 2 + b_i] - st_alt[e, 1, 2 + b_i]),
-                            }
-                        )
+            fsub = f_alt[ix]
+            Xb = _design_baseline(cname, ix)
+            q10 = _allocate_quotas(fsub, w1[ix], np.array([0.10]))[0]
+            for ep_name, ep_col in zip(ENDPOINTS, ENDPOINT_COLS):
+                y = st.df.iloc[ix][ep_col].to_numpy(float)
+                res_m = {}
+                for mn, ex_arr in (("baseline", None), ("full_xray", Hf_all[:, ix, :3]), ("three_view", H3_all[:, ix, :3])):
+                    sc_all = np.zeros(len(ix))
+                    for fj in range(5):
+                        tr, te = fsub != fj, np.flatnonzero(fsub == fj)
+                        xb = _weighted_standardize(Xb, tr, w1[ix]) if cname == "clinical_50_64" else Xb
+                        bm = np.column_stack([np.ones(len(ix)), xb])
+                        Xm = bm if ex_arr is None else np.column_stack([bm, _weighted_standardize(ex_arr[fj], tr, w1[ix])])
+                        sc_all[te] = Xm[te] @ logistic_l2_fit(Xm[tr], y[tr], lam=2.0)
+                    hits = sum(float(tie_averaged_hits(sc_all[fsub == fj], y[fsub == fj], float(q10[fj]))) for fj in range(5))
+                    res_m[mn] = (float(roc_auc_score(y, sc_all)), hits * 1000.0 / len(ix))
+                for mn in ("full_xray", "three_view"):
+                    stab_raw.append(
+                        {
+                            "seed": seed,
+                            "cohort": cname,
+                            "endpoint": ep_name,
+                            "model": mn,
+                            "auc": res_m[mn][0],
+                            "delta_auc": res_m[mn][0] - res_m["baseline"][0],
+                            "delta_hits": res_m[mn][1] - res_m["baseline"][1],
+                        }
+                    )
         if seed % 10 == 0:
-            print(f"Stability split seed {seed}/60", flush=True)
-    stab_df = pd.DataFrame(stab_raw)
-    stab_df.groupby(["cohort", "endpoint", "model", "budget"], as_index=False).agg(
+            print(f"Stability split {seed}/60", flush=True)
+    pd.DataFrame(stab_raw).groupby(["cohort", "endpoint", "model"], as_index=False).agg(
         mean_auc=("auc", "mean"),
         mean_delta_auc=("delta_auc", "mean"),
         mean_gain=("delta_hits", "mean"),
         min_gain=("delta_hits", "min"),
         max_gain=("delta_hits", "max"),
         n_positive=("delta_hits", lambda x: int((x > 1e-8).sum())),
-        mean_vs_supervised=("vs_supervised", "mean"),
     ).to_csv(out_dir / "stability.csv", index=False)

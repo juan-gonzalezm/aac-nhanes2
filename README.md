@@ -1,5 +1,7 @@
 # Representaciones visuales de radiografías lumbares y mortalidad en NHANES II
 
+Español · [English](README.en.md)
+
 ## Contexto y objetivo
 
 Este trabajo partió del objetivo de cuantificar calcificación aórtica abdominal en radiografías laterales de columna lumbar de NHANES II para estudiar su valor pronóstico. En una fase exploratoria inicial se probaron representaciones visuales auto-supervisadas de propósito general (**DINOv3**), que se descartaron y no llegaron a publicarse porque ofrecían resultados mediocres en esta tarea. Al sustituir ese codificador por un modelo de representaciones biomédico congelado (**EmbeddingGemma Biomed**), los embeddings extraídos de la radiografía mostraron una señal sustancialmente más informativa sobre el envejecimiento aparente y la mortalidad longitudinal, incluso sin utilizar etiquetas de calcificación.

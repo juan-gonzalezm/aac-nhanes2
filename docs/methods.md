@@ -1,5 +1,7 @@
 # Métodos
 
+Español · [English](methods.en.md)
+
 ## 1. Origen del enfoque, cohorte y desenlaces
 
 El proyecto comenzó intentando extraer señal de calcificación aórtica abdominal en radiografías laterales lumbares mediante representaciones visuales auto-supervisadas de propósito general (**DINOv3**), que se descartaron por bajo rendimiento antes de plantear cualquier publicación. El paso posterior a representaciones congeladas de **EmbeddingGemma Biomed** mostró que la radiografía contiene señal asociada a la edad biológica y a la mortalidad longitudinal sin requerir etiquetas de calcificación. Por ello, el análisis principal evalúa exclusivamente representaciones congeladas sin anotaciones de calcio, y reserva las anotaciones de un único lector (puntuación de Kauppila 0–24 y marcas espaciales) para una ablación explícita de valor añadido.

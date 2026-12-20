@@ -1,5 +1,7 @@
 # Reproducción y verificación
 
+Español · [English](reproduction.en.md)
+
 ## 1. Comprobaciones públicas (sin datos de participantes)
 
 Desde la raíz del repositorio con Python 3.11 o posterior:

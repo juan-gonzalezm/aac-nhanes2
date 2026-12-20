@@ -226,7 +226,7 @@ def run_all_specificity(out_dir: Path) -> None:
     R_age_excess = np.zeros(st.N, dtype=float)
     for tr, te in foldset:
         R_age_excess[te] = (gf - LinearRegression().fit(E_age[tr], gf[tr]).predict(E_age))[te]
-    d["R_aortic_age_excess"] = R_age_excess
+    d["R_prevertebral_occlusion"] = R_age_excess
 
     sub = d.dropna(subset=CLINICAL_ALL_COLS).copy()
     assert len(sub) == 4900
@@ -238,7 +238,7 @@ def run_all_specificity(out_dir: Path) -> None:
         ("G_aorta_blurred", ["G_aorta_blurred"]),
         ("G_anterior_band", ["G_anterior_band"]),
         ("G_vertebral_band", ["G_vertebral_band"]),
-        ("joint_blur_plus_excess", ["G_aorta_blurred", "R_aortic_age_excess"]),
+        ("joint_blur_plus_occlusion", ["G_aorta_blurred", "R_prevertebral_occlusion"]),
     ]:
         cols = CLINICAL_ALL_COLS + extra_terms
         term_name = extra_terms[-1]

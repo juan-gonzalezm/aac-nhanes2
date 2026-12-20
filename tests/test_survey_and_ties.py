@@ -5,6 +5,7 @@ import unittest
 import numpy as np
 
 from aac.geometry import anterior_band_bounds, vertebral_band_bounds
+from aac.prognosis.fusion import fit_cox_ridge, fit_logit_ridge
 from aac.survey import c_index, cox_fit, logistic_l2_fit, tie_averaged_hits
 
 
@@ -61,6 +62,21 @@ class TestSurveyAndGeometry(unittest.TestCase):
         al, ar = a_edges(ys)
         vl, vr = v_edges(ys)
         self.assertTrue(np.all(al < vl) and np.all(ar < vr))
+
+    def test_lbfgs_cox_and_logit_ridge_match_newton(self):
+        rng = np.random.default_rng(19)
+        X = rng.normal(size=(180, 10))
+        days = rng.integers(10, 400, size=180).astype(float)
+        ev = rng.binomial(1, 0.35, size=180).astype(float)
+        w = rng.choice([1.0, 2.0], size=180)
+        b_newton, *_ = cox_fit(X, days, ev, weights=w, l2=5.0)
+        b_lbfgs = fit_cox_ridge(X, days, ev, weights=w, pen_vec=np.full(10, 5.0))
+        self.assertLess(float(np.max(np.abs(b_newton - b_lbfgs))), 1e-5)
+
+        X1 = np.column_stack([np.ones(180), X])
+        l_newton = logistic_l2_fit(X1, ev, weights=w, lam=2.0)
+        l_lbfgs = fit_logit_ridge(X1, ev, weights=w, pen_vec=np.r_[0.0, np.full(10, 2.0)])
+        self.assertLess(float(np.max(np.abs(l_newton - l_lbfgs))), 1e-5)
 
 
 if __name__ == "__main__":

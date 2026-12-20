@@ -62,22 +62,26 @@ Para analizar qué captura cada región anatómica sin utilizar etiquetas de mor
 
 $$G_v = g_v - d^\top \hat{\gamma}_v.$$
 
-Con $e = (d, G_{\text{difusa}}, G_{\text{difusa}}^2, a\, G_{\text{difusa}}, s\, G_{\text{difusa}})$, se define además el exceso de edad aparente asociado a la región aórtica no desenfocada:
+Con $e = (d, G_{\text{difusa}}, G_{\text{difusa}}^2, a\, G_{\text{difusa}}, s\, G_{\text{difusa}})$, se define además el residuo de edad aparente sensible a la oclusión prevertebral:
 
-$$R_{\text{aortic\_age\_excess}} = G_{\text{full\_xray}} - e^\top \hat{\delta}.$$
+$$R_{\text{prevertebral\_occlusion}} = G_{\text{full\_xray}} - e^\top \hat{\delta}.$$
 
-Sobre `clinical_all` (`n = 4.900`) y sobre el subconjunto común con electrocardiograma y radiografía de tórax (`n = 4.272`, códigos de lesión en `nh2ecg.dat` posición 62 y enfisema presuntivo en `5252.txt` posición 635, códigos 2 o 4 frente a 9), se estiman HR y OR por desviación estándar ajustados por clínica con varianza por linealización de Taylor sobre los 32 estratos (`age_gap_specificity.csv`).
+Esta magnitud cuantifica la diferencia residual entre ambas representaciones, sin atribuirla causalmente de forma exclusiva a la pared aórtica. Sobre `clinical_all` (`n = 4.900`) y sobre el subconjunto común con electrocardiograma y radiografía de tórax (`n = 4.272`, códigos de lesión en `nh2ecg.dat` posición 62 y enfisema presuntivo en `5252.txt` posición 635, códigos 2 o 4 frente a 9), se estiman HR y OR por desviación estándar ajustados por clínica con varianza por linealización de Taylor sobre los 32 estratos (`age_gap_specificity.csv`).
 
-## 6. Ablación de supervisión débil de un único lector
+## 6. Fusión multimodal directa (`0` vs `1` vs `3` vs `768` dimensiones)
+
+Para contrastar la compresión en dos etapas frente a la fusión directa del embedding completo de `full_xray` (`src/aac/prognosis/fusion.py`), se ajustan modelos de Cox-Ridge con penalización diferenciada en `clinical_all` (`n = 4.900`): las 14 covariables clínicas llevan penalización mínima ($\lambda_{\text{clínica}} = 10^{-6}$) y las 768 dimensiones visuales estandarizadas comparten una penalización L2 $\lambda \in \{300, 1.000, 3.000, 10.000, 30.000, 100.000\}$ seleccionada estrictamente dentro de cada pliegue exterior mediante validación cruzada interna por UPM maximizando la log-verosimilitud parcial de Verweij y Van Houwelingen ($\ell_{\text{tr}}(\hat{\beta}_{-k}) - \ell_{-k}(\hat{\beta}_{-k})$). La optimización emplea gradiente exacto de Breslow en $O(np)$ mediante L-BFGS-B (verificado frente al solver Newton `cox_fit` en `tests/test_survey_and_ties.py`), evaluado con el mismo jackknife de 64 UPM (`multimodal_fusion.csv`). En `clinical_50_64` (`n = 1.911`) se aplica el análogo logístico con penalización $\lambda_{\text{clínica}} = 2$ y $\lambda_{\text{visual}}$ elegida por pérdida logarítmica interna (`multimodal_fusion_screening.csv`).
+
+## 7. Ablación estrictamente aditiva de supervisión débil
 
 Sobre las 348 radiografías disjuntas de desarrollo se evalúan dos variantes de supervisión débil (`src/aac/prognosis/ablation.py`, `src/aac/vision/spatial_head.py`):
 
 1. **Kauppila 0–24 (`kauppila_24`):** regresión ridge (`RidgeCV`) sobre las 8 zonas aórticas ($4 \times 2$ bloques promediados desde la rejilla $28 \times 10 \times 768$ de EmbeddingGemma Biomed, $6.144$ dimensiones) prediciendo $\log(1 + \text{Kauppila})$. Se evalúa mediante validación cruzada 5-fold en las 348 radiografías (`kauppila_dev_cv.csv`) y se infiere sobre los 5.814 adultos.
 2. **Marcas espaciales (`spatial_marks_28x10`):** cabezal convolucional con atención axial por columna sobre la rejilla $28 \times 10 \times 768$ (entrenado con las marcas puntuales de 348 placas y 40 máscaras en rejilla $112 \times 40$), que produce dos escalares (`focal_score`, `extent_score`), junto con su ablación de resolución nativa $84 \times 30$ (`spatial_head_ablation.csv`).
 
-Ambos predictores se evalúan solos y combinados con `three_view` en el mismo jackknife emparejado de 64 réplicas sobre `clinical_all` (`ablation_weak_supervision.csv`), en el cribado al 10 % en 50–64 años (`ablation_screening_10pct.csv`), en recuperabilidad bajo oclusión (`mask_recoverability.csv`, 2.000 remuestreos emparejados por UPM) y en comparación directa de residuos frente a `R_aortic_age_excess` (`residual_signal_comparison.csv`, `alerts.csv`, `jackknife_refit.csv`). Nota sobre geometría: el entrenamiento supervisado sobre las 348 placas de desarrollo conservó los recortes originales asociados a las etiquetas manuales para no desplazar las marcas, mientras que la inferencia sobre la cohorte pronóstica empleó el localizador ResNet-18 de cinco semillas.
+Ambos predictores se evalúan solos y añadidos de forma estrictamente aditiva (conservando las 3 proyecciones completas) tanto sobre `full_xray` como sobre `three_view` en el mismo jackknife emparejado de 64 réplicas sobre `clinical_all` (`ablation_weak_supervision.csv`), en el cribado al 10 % en 50–64 años (`ablation_screening_10pct.csv`), en recuperabilidad bajo oclusión (`mask_recoverability.csv`, 2.000 remuestreos emparejados por UPM) y en comparación directa de residuos frente a `R_prevertebral_occlusion` (`residual_signal_comparison.csv`, `alerts.csv`, `jackknife_refit.csv`). Nota sobre geometría: el entrenamiento supervisado sobre las 348 placas de desarrollo conservó los recortes originales asociados a las etiquetas manuales para no desplazar las marcas, mientras que la inferencia sobre la cohorte pronóstica empleó el localizador ResNet-18 de cinco semillas.
 
-## 7. Limitaciones
+## 8. Limitaciones
 
 - NHANES II es una cohorte histórica (1976–1980) de radiografías en película digitalizada, anterior a la prevención cardiovascular actual y sin mujeres menores de 50 años en esta serie; no existe todavía validación externa con seguimiento de mortalidad.
 - Los intervalos BRR y jackknife reajustan ambas etapas estadísticas pero mantienen fijos los cinco pliegues exteriores, el codificador EmbeddingGemma Biomed, el localizador ResNet-18 y los predictores entrenados en el conjunto de desarrollo; no se corrige por multiplicidad.

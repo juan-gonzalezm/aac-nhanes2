@@ -30,8 +30,8 @@ La formulación completa se detalla en [docs/methods.md](docs/methods.md). En s�
 1. **Localización vertebral y vistas anatómicas (`src/aac/vision/localizer.py`, `src/aac/geometry.py`).** Un conjunto de cinco redes ResNet-18 con decodificador piramidal predice las 20 esquinas vertebrales de L1–L5. A partir del borde anterior de L1–L4 se rectifican la banda anterior prevertebral (`anterior_band`, `448 × 160`), la banda vertebral (`vertebral_band`, `448 × 160`), la placa completa (`full_xray`, `336 × 280`) y una versión con desenfoque gaussiano (`41 × 41`, σ = 15) sobre el polígono prevertebral (`aorta_blurred`), además de tres controles desplazados de igual área.
 2. **Representaciones congeladas sin anotaciones de calcificación (`src/aac/vision/extract.py`).** Cada vista se codifica con **EmbeddingGemma Biomed** congelado (`768` dimensiones por vista; `2.304` al concatenar placa completa, banda anterior y banda vertebral en `three_view`).
 3. **Evaluación pronóstica anidada (`src/aac/prognosis/`).** En cada uno de los cinco pliegues exteriores agrupados por UPM, la primera etapa se reentrena desde cero mediante 15 ajustes simétricos (`5 + C(5,2)`), utilizando regresión ridge con `PRESS` ponderado exacto sobre participantes únicos para predecir edad cronológica (brecha de edad) y residuos de martingala de mortalidad total y circulatoria. Se evalúa también `age_gap_only`, que emplea únicamente la brecha de edad aparente (sin etiquetas de mortalidad en la primera etapa). Las métricas con umbral utilizan promediado exacto de empates y la incertidumbre emparejada se estima mediante jackknife por UPM (64 réplicas) y BRR de Hadamard (64 réplicas) reajustando ambas etapas.
-4. **Especificidad anatómica sin anotaciones (`src/aac/specificity/residual.py`).** Se estima la edad aparente por separado en cada vista sin emplear mortalidad, se decorrelaciona de edad y sexo (`G_full_xray`, `G_aorta_blurred`, `G_anterior_band`, `G_vertebral_band`) y se construye el exceso de edad aparente atribuible a la región aórtica no desenfocada (`R_aortic_age_excess`, residuo de `G_full_xray` sobre `G_aorta_blurred`). Se contrastan sus asociaciones con causas de muerte (`n = 4.900`) y con lesión en ECG frente a enfisema en tórax (`n = 4.272`).
-5. **Ablación de supervisión débil (`src/aac/prognosis/ablation.py`).** Sobre las 348 placas disjuntas se entrenan dos predictores supervisados de calcificación —regresión ridge sobre las 8 zonas aórticas para `log1p(Kauppila 0–24)` y un cabezal convolucional con atención axial sobre la rejilla `28 × 10`— y se comparan directamente frente a `full_xray` y `three_view` en supervivencia, cribado y especificidad residual.
+4. **Especificidad anatómica sin anotaciones (`src/aac/specificity/residual.py`).** Se estima la edad aparente por separado en cada vista sin emplear mortalidad, se decorrelaciona de edad y sexo (`G_full_xray`, `G_aorta_blurred`, `G_anterior_band`, `G_vertebral_band`) y se construye el residuo de edad aparente sensible a la oclusión prevertebral (`R_prevertebral_occlusion`, residuo de `G_full_xray` sobre `G_aorta_blurred`). Se contrastan sus asociaciones con causas de muerte (`n = 4.900`) y con lesión en ECG frente a enfisema en tórax (`n = 4.272`).
+5. **Ablación aditiva de supervisión débil y fusión directa (`src/aac/prognosis/ablation.py`, `src/aac/prognosis/fusion.py`).** Sobre las 348 placas disjuntas se entrenan dos predictores supervisados —regresión ridge sobre las 8 zonas aórticas para `log1p(Kauppila 0–24)` y un cabezal convolucional con atención axial sobre la rejilla `28 × 10`— y se añaden de forma estrictamente aditiva (conservando las 3 proyecciones) sobre `full_xray` y `three_view`. Por último, se compara la proyección en dos etapas (`1` y `3` dimensiones) frente a la fusión directa de las `768` dimensiones de `full_xray` mediante Cox-Ridge y logística diferenciada.
 
 ## Resultados principales (sin anotaciones de calcificación)
 
@@ -85,35 +85,49 @@ Al evaluar las brechas de edad aparente ajustadas por el perfil clínico complet
 | `G_aorta_blurred` | 1,190 (1,086–1,304) | 1,347 (1,136–1,596) | 1,149 (1,077–1,225) | 1,051 (0,913–1,211) | 1,220 (1,068–1,392) |
 | `G_anterior_band` | 1,229 (1,102–1,371) | 1,407 (1,155–1,714) | 1,187 (1,113–1,266) | 1,265 (1,049–1,524) | 1,248 (1,104–1,411) |
 | `G_vertebral_band` | 1,230 (1,104–1,369) | 1,456 (1,178–1,798) | 1,144 (1,063–1,230) | 1,106 (0,968–1,264) | 1,464 (1,274–1,682) |
-| `R_aortic_age_excess` (ajust. por `G_aorta_blurred`) | 1,172 (1,067–1,288) | 1,435 (1,154–1,783) | 1,137 (1,068–1,211) | 1,194 (1,022–1,395) | 1,103 (0,976–1,246) |
+| `R_prevertebral_occlusion` (ajust. por `G_aorta_blurred`) | 1,172 (1,067–1,288) | 1,435 (1,154–1,783) | 1,137 (1,068–1,211) | 1,194 (1,022–1,395) | 1,103 (0,976–1,246) |
 
-La brecha de edad global (`G_full_xray`) se asocia más intensamente a mortalidad respiratoria que a vascular (cociente vascular/respiratorio `0,786`, IC `0,634–0,974`, `p = 0,029`), y la banda vertebral (`G_vertebral_band`) refleja de forma marcada el enfisema en radiografía de tórax (`OR 1,464`, `p = 3,6 × 10⁻⁶`) sin asociación clara con lesión en ECG (`OR 1,106`, `p = 0,13`; cociente `0,756`, `p = 0,003`). Al descontar la vista con la banda aórtica desenfocada (`R_aortic_age_excess`), reaparece la asociación con lesión isquémica en ECG (`OR 1,194`, `p = 0,027`) y se atenúa la de enfisema (`OR 1,103`, `p = 0,11`), pero la asociación con mortalidad respiratoria continúa siendo elevada (`HR 1,435`, `p = 0,0019`). La señal capturada por la radiografía refleja por tanto carga sistémica y cardiopulmonar combinada, no enfermedad exclusivamente aórtica.
+La brecha de edad global (`G_full_xray`) se asocia más intensamente a mortalidad respiratoria que a vascular (cociente vascular/respiratorio `0,786`, IC `0,634–0,974`, `p = 0,029`), y la banda vertebral (`G_vertebral_band`) refleja de forma marcada el enfisema en radiografía de tórax (`OR 1,464`, `p = 3,6 × 10⁻⁶`) sin asociación clara con lesión en ECG (`OR 1,106`, `p = 0,13`; cociente `0,756`, `p = 0,003`). Al descontar la vista con oclusión prevertebral (`R_prevertebral_occlusion`), reaparece la asociación con lesión isquémica en ECG (`OR 1,194`, `p = 0,027`) y se atenúa la de enfisema (`OR 1,103`, `p = 0,11`), pero la asociación con mortalidad respiratoria continúa siendo elevada (`HR 1,435`, `p = 0,0019`). La señal capturada por la radiografía refleja por tanto carga sistémica y cardiopulmonar combinada, no enfermedad exclusivamente aórtica.
+
+### Fusión multimodal directa (`0` vs `1` vs `3` vs `768` dimensiones)
+
+Para comprobar si comprimir el embedding de `full_xray` a `1` o `3` dimensiones en dos etapas descarta señal pronóstica útil, se compararon cuatro grados de representación visual sobre el mismo perfil clínico (`clinical_all`, `n = 4.900`, jackknife de 64 UPM con reajuste completo; [multimodal_fusion.csv](results/prognosis/multimodal_fusion.csv)). En `direct_768d` las 14 covariables clínicas permanecen sin penalizar y las `768` dimensiones visuales se regularizan conjuntamente mediante Cox-Ridge con penalización L2 seleccionada en validación cruzada interna por UPM:
+
+| Modelo (`full_xray`) | Dims visuales | C total | ΔC total vs clínica (IC 95 %) | C circulatoria | C vascular | ΔC vascular vs clínica (IC 95 %) |
+|---|---:|---:|---:|---:|---:|---:|
+| `baseline_0d` (clínica) | 0 | 0,7630 | — | 0,8017 | 0,8067 | — |
+| `age_gap_1d` (solo edad aparente) | 1 | 0,7667 | +0,00372 (+0,00089 a +0,00655) | 0,8056 | 0,8103 | +0,00361 (−0,00077 a +0,00800) |
+| `projected_3d` (3 proyecciones) | 3 | 0,7699 | +0,00693 (+0,00262 a +0,01124) | 0,8086 | 0,8140 | +0,00730 (+0,00004 a +0,01456) |
+| `direct_768d` (Cox-Ridge directo) | 768 | 0,7687 | +0,00574 (+0,00063 a +0,01085) | 0,8078 | 0,8119 | +0,00521 (−0,00195 a +0,01238) |
+
+La fusión directa de `768` dimensiones mejora a la clínica en mortalidad total y circulatoria (`+0,00614`, IC `+0,00047` a `+0,01180`), pero no supera a la proyección de `3` dimensiones (`direct_768d` frente a `projected_3d`: `−0,00119`, IC `−0,00378` a `+0,00140` en total; `−0,00082`, `−0,00379` a `+0,00216` en circulatoria; `−0,00209`, `−0,00574` a `+0,00155` en vascular). En el subgrupo con menos eventos (`clinical_50_64`, `n = 1.911`, 58–213 muertes; [multimodal_fusion_screening.csv](results/prognosis/multimodal_fusion_screening.csv)), la penalización directa sobre 768 variables retrocede hacia la referencia clínica (`AUC` de `0,7173`, `0,7211` y `0,7336`, frente a `0,7266`, `0,7475` y `0,7711` con `projected_3d`). Con este tamaño muestral, la proyección de baja dimensión entrenada sobre toda la cohorte (`n = 5.814`, incluida la supervisión continua de edad) retiene más señal que el ajuste directo en 768 dimensiones.
 
 ## Ablación: supervisión débil de un único lector
 
 Para comprobar si las anotaciones manuales aportan información pronóstica adicional sobre los embeddings congelados, se entrenaron dos predictores en las 348 radiografías disjuntas de un único lector: (i) una regresión ridge sobre las 8 zonas aórticas para la puntuación **Kauppila 0–24** (`kauppila_24`; validación cruzada 5-fold en desarrollo: `R² = 0,691`, `MAE = 1,33` puntos, `ρ = 0,809`, y correlación `ρ = 0,842` con `focal_score` en `n = 5.814`; [kauppila_dev_cv.csv](results/vision/kauppila_dev_cv.csv)); y (ii) el cabezal espacial `28 × 10` con atención axial sobre las marcas puntuales y las 40 máscaras (`spatial_marks_28x10`; `AP280 = 0,329`, `ρ = 0,826`; [spatial_head_ablation.csv](results/vision/spatial_head_ablation.csv)).
 
-### Impacto en supervivencia (`n = 4.900`) y cribado al 10 %
+### Impacto aditivo en supervivencia (`n = 4.900`) y cribado al 10 %
 
-En seguimiento completo sobre `clinical_all` (64 réplicas jackknife con reajuste de ambas etapas; [ablation_weak_supervision.csv](results/prognosis/ablation_weak_supervision.csv)):
+En seguimiento completo sobre `clinical_all` (64 réplicas jackknife con reajuste de ambas etapas, conservando de forma estrictamente aditiva las 3 proyecciones de cada vista; [ablation_weak_supervision.csv](results/prognosis/ablation_weak_supervision.csv)):
 
 | Modelo | C total | C circulatoria | C vascular | ΔC vascular vs `baseline` (IC 95 %) |
 |---|---:|---:|---:|---:|
 | `baseline` (clínica) | 0,7630 | 0,8017 | 0,8067 | — |
 | `kauppila_24` (solo) | 0,7668 | 0,8050 | 0,8109 | +0,00421 (+0,00052 a +0,00791) |
 | `spatial_marks_28x10` (solo) | 0,7668 | 0,8052 | 0,8118 | +0,00508 (+0,00056 a +0,00960) |
-| `full_xray` (sin anotaciones) | 0,7699 | 0,8086 | 0,8140 | +0,00730 (+0,00004 a +0,01457) |
+| `full_xray` (sin anotaciones) | 0,7699 | 0,8086 | 0,8140 | +0,00730 (+0,00004 a +0,01456) |
 | `three_view` (sin anotaciones) | 0,7700 | 0,8088 | 0,8132 | +0,00650 (−0,00026 a +0,01326) |
-| `kauppila_plus_three_view` | 0,7705 | 0,8088 | 0,8136 | +0,00690 (−0,00007 a +0,01387) |
-| `spatial_plus_three_view` | 0,7705 | 0,8088 | 0,8139 | +0,00713 (+0,00033 a +0,01393) |
+| `kauppila_plus_full_xray` (aditivo) | 0,7699 | 0,8082 | 0,8137 | +0,00698 (+0,00023 a +0,01372) |
+| `spatial_plus_full_xray` (aditivo) | 0,7699 | 0,8084 | 0,8140 | +0,00722 (+0,00054 a +0,01391) |
+| `kauppila_plus_three_view` (aditivo) | 0,7703 | 0,8087 | 0,8133 | +0,00654 (+0,00006 a +0,01302) |
+| `spatial_plus_three_view` (aditivo) | 0,7703 | 0,8088 | 0,8136 | +0,00692 (+0,00066 a +0,01317) |
 
-Las diferencias al añadir anotaciones sobre los embeddings congelados son prácticamente nulas y todos sus intervalos de confianza del 95 % incluyen el cero:
+Las diferencias estrictamente aditivas al incorporar anotaciones sobre los embeddings congelados son prácticamente nulas y todos sus intervalos del 95 % incluyen el cero:
 
-- `kauppila_plus_three_view` frente a `three_view`: `+0,00051` (`−0,00095` a `+0,00197`) en total, `−0,00003` (`−0,00212` a `+0,00205`) en circulatoria y `+0,00040` (`−0,00224` a `+0,00305`) en vascular.
-- `spatial_plus_three_view` frente a `three_view`: `+0,00046` (`−0,00107` a `+0,00198`) en total, `−0,00003` (`−0,00229` a `+0,00224`) en circulatoria y `+0,00063` (`−0,00255` a `+0,00382`) en vascular.
-- Frente a `full_xray` sin anotaciones, las diferencias en compuesto vascular son incluso ligeramente negativas (`−0,00040` con Kauppila y `−0,00017` con marcas espaciales).
+- Sobre `full_xray`: `+Kauppila` cambia el índice C en `−0,00002` (`−0,00101` a `+0,00097`) en total, `−0,00042` (`−0,00159` a `+0,00074`) en circulatoria y `−0,00032` (`−0,00164` a `+0,00099`) en vascular; `+marcas 28×10` lo cambia en `−0,00001`, `−0,00023` y `−0,00008`.
+- Sobre `three_view`: `+Kauppila` cambia el índice C en `+0,00033` (`−0,00083` a `+0,00148`) en total, `−0,00007` (`−0,00160` a `+0,00147`) en circulatoria y `+0,00004` (`−0,00165` a `+0,00173`) en vascular; `+marcas 28×10` lo cambia en `+0,00028`, `−0,00002` y `+0,00042` (`−0,00212` a `+0,00297`).
 
-El mismo patrón se repite en el cribado al 10 % ([ablation_screening_10pct.csv](results/prognosis/ablation_screening_10pct.csv)): en `clinical_50_64`, `full_xray` alcanza `AUC = 0,7266` (`61` captaciones en total) y `0,7711` (`22` en vascular), frente a `0,7262` (`61`) y `0,7641` (`21`) con `kauppila_plus_three_view` o `0,7249` (`60`) y `0,7601` (`19`) con `spatial_plus_three_view`.
+El mismo patrón se repite en el cribado al 10 % ([ablation_screening_10pct.csv](results/prognosis/ablation_screening_10pct.csv)): en `clinical_50_64`, `full_xray` alcanza `AUC = 0,7266` (`61` captaciones en total) y `0,7711` (`22` en vascular), frente a `0,7258` (`61`) y `0,7726` (`22`) con `kauppila_plus_full_xray`, o `0,7243` (`62`) y `0,7665` (`21`) con `spatial_plus_full_xray`.
 
 ### Dependencia espacial y perfil residual comparado
 
@@ -121,7 +135,7 @@ Las pruebas de oclusión confirman que el cabezal espacial depende de la región
 
 | Residuo (ajustado por clínica y `G_aorta_blurred`) | HR vascular (`n=4.900`) | HR respiratoria (`n=4.900`) | OR lesión ECG (`n=4.272`) | OR enfisema tórax (`n=4.272`) |
 |---|---:|---:|---:|---:|
-| `R_aortic_age_excess` (sin anotaciones) | 1,172 (1,067–1,288) | 1,435 (1,154–1,783) | 1,194 (1,022–1,395) | 1,103 (0,976–1,246) |
+| `R_prevertebral_occlusion` (sin anotaciones) | 1,172 (1,067–1,288) | 1,435 (1,154–1,783) | 1,194 (1,022–1,395) | 1,103 (0,976–1,246) |
 | `R_spatial_marks` (marcas `28 × 10`) | 1,145 (1,049–1,249) | 1,374 (1,160–1,628) | 1,289 (1,114–1,492) | 1,268 (1,128–1,425) |
 | `R_kauppila_24` (Kauppila 0–24) | 1,162 (1,058–1,275) | 1,416 (1,169–1,714) | 1,362 (1,171–1,583) | 1,301 (1,139–1,487) |
 
@@ -141,8 +155,8 @@ src/aac/
 ├── geometry.py          # Rectificación de banda anterior y vertebral (L1-L4)
 ├── survey.py            # Cox de Breslow, varianza por UPM, riesgos competitivos y métricas con empates
 ├── vision/              # Localizador ResNet-18, extracción de vistas, controles y cabezal espacial
-├── prognosis/           # Validación anidada con PRESS ponderado, cribado, BRR, supervivencia y ablación
-├── specificity/         # Brechas de edad por vista, exceso aórtico, ECG, tórax y oclusiones
+├── prognosis/           # Validación anidada (PRESS ponderado), cribado, BRR, supervivencia, ablación y fusión 768d
+├── specificity/         # Brechas de edad por vista, oclusión prevertebral, ECG, tórax y controles
 ├── run.py               # Ejecutor completo sobre datos privados
 └── verify.py            # Verificador público de tablas agregadas
 ```
@@ -156,6 +170,6 @@ python -m aac.verify results
 python -m unittest discover -s tests -v
 ```
 
-El repositorio contiene únicamente código, documentación y 18 tablas agregadas sin identificadores individuales (`results/SHA256SUMS`).
+El repositorio contiene únicamente código, documentación y 20 tablas agregadas sin identificadores individuales (`results/SHA256SUMS`).
 
 **Fuentes de datos y modelos externos:** [NHANES II](https://wwwn.cdc.gov/nchs/nhanes/nhanes2/Default.aspx) · [Radiografías lumbares NCHS](https://wwwn.cdc.gov/Nchs/data/nhanes2/NH2_Xray.htm) · [Seguimiento de mortalidad 1992](https://www.cdc.gov/nchs/data/series/sr_01/sr01_038.pdf) · [EmbeddingGemma Biomed](https://huggingface.co/google/embeddinggemma-biomed).

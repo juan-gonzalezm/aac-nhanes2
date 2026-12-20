@@ -107,6 +107,8 @@ def run_weak_supervision_ablation(vision_dir: Path, prog_dir: Path, spec_dir: Pa
         "spatial_marks_28x10",
         "full_xray",
         "three_view",
+        "kauppila_plus_full_xray",
+        "spatial_plus_full_xray",
         "kauppila_plus_three_view",
         "spatial_plus_three_view",
     )
@@ -135,8 +137,10 @@ def run_weak_supervision_ablation(vision_dir: Path, prog_dir: Path, spec_dir: Pa
                     np.column_stack([B_c, sup_c]),
                     np.column_stack([B_c, H_full[fj, :, :3]]),
                     np.column_stack([B_c, H_three[fj, :, :3]]),
-                    np.column_stack([B_c, kaup_c, H_three[fj, :, :2]]),
-                    np.column_stack([B_c, sup_c, H_three[fj, :, :2]]),
+                    np.column_stack([B_c, kaup_c, H_full[fj, :, :3]]),
+                    np.column_stack([B_c, sup_c, H_full[fj, :, :3]]),
+                    np.column_stack([B_c, kaup_c, H_three[fj, :, :3]]),
+                    np.column_stack([B_c, sup_c, H_three[fj, :, :3]]),
                 ]
                 for m_i, mat in enumerate(mats):
                     X_std = _wstd(mat, tr, w_sub)
@@ -159,12 +163,14 @@ def run_weak_supervision_ablation(vision_dir: Path, prog_dir: Path, spec_dir: Pa
         ("spatial_marks_28x10", "baseline"),
         ("full_xray", "baseline"),
         ("three_view", "baseline"),
+        ("kauppila_plus_full_xray", "baseline"),
+        ("spatial_plus_full_xray", "baseline"),
         ("kauppila_plus_three_view", "baseline"),
         ("spatial_plus_three_view", "baseline"),
+        ("kauppila_plus_full_xray", "full_xray"),
+        ("spatial_plus_full_xray", "full_xray"),
         ("kauppila_plus_three_view", "three_view"),
         ("spatial_plus_three_view", "three_view"),
-        ("kauppila_plus_three_view", "full_xray"),
-        ("spatial_plus_three_view", "full_xray"),
         ("three_view", "kauppila_24"),
         ("three_view", "spatial_marks_28x10"),
     )
@@ -218,8 +224,10 @@ def run_weak_supervision_ablation(vision_dir: Path, prog_dir: Path, spec_dir: Pa
             ("spatial_marks_28x10", [sup_sub] * 5),
             ("full_xray", [Hf[j, :, :3] for j in range(5)]),
             ("three_view", [H3[j, :, :3] for j in range(5)]),
-            ("kauppila_plus_three_view", [np.column_stack([kz_sub, H3[j, :, :2]]) for j in range(5)]),
-            ("spatial_plus_three_view", [np.column_stack([sup_sub, H3[j, :, :2]]) for j in range(5)]),
+            ("kauppila_plus_full_xray", [np.column_stack([kz_sub, Hf[j, :, :3]]) for j in range(5)]),
+            ("spatial_plus_full_xray", [np.column_stack([sup_sub, Hf[j, :, :3]]) for j in range(5)]),
+            ("kauppila_plus_three_view", [np.column_stack([kz_sub, H3[j, :, :3]]) for j in range(5)]),
+            ("spatial_plus_three_view", [np.column_stack([sup_sub, H3[j, :, :3]]) for j in range(5)]),
         ]
         for ep_name, ep_col in (("all_cause_10y", "dead10"), ("circulatory_10y", "cv10"), ("vascular_10y", "ascvd10")):
             y = sub[ep_col].to_numpy(float)
@@ -251,7 +259,7 @@ def run_weak_supervision_ablation(vision_dir: Path, prog_dir: Path, spec_dir: Pa
                 )
     pd.DataFrame(sc_abl).to_csv(prog_dir / "ablation_screening_10pct.csv", index=False)
 
-    # 3. Side-by-side residual specificity: R_aortic_age_excess vs R_spatial_marks vs R_kauppila_24
+    # 3. Side-by-side residual specificity: R_prevertebral_occlusion vs R_spatial_marks vs R_kauppila_24
     d = st.df.copy()
     foldset = list(GroupKFold(5).split(np.arange(st.N), groups=st.psu))
     X_occ, X_full = st.emb_views["aorta_blurred"], st.emb_views["full_xray"]
@@ -283,7 +291,7 @@ def run_weak_supervision_ablation(vision_dir: Path, prog_dir: Path, spec_dir: Pa
         R_age_ex[te] = (G_full - LinearRegression().fit(E_g[tr], G_full[tr]).predict(E_g))[te]
 
     d["G_occ"] = G_occ
-    d["R_aortic_age_excess"] = R_age_ex
+    d["R_prevertebral_occlusion"] = R_age_ex
     d["R_spatial_marks"] = R_spat
     d["R_kauppila_24"] = R_kaup
 
@@ -296,7 +304,7 @@ def run_weak_supervision_ablation(vision_dir: Path, prog_dir: Path, spec_dir: Pa
     sub = d.dropna(subset=CLINICAL_ALL_COLS).copy()
     fc = sub.dropna(subset=["ecg_injury", "chest_emphysema"])
     sp_rows = []
-    for sig in ("R_aortic_age_excess", "R_spatial_marks", "R_kauppila_24"):
+    for sig in ("R_prevertebral_occlusion", "R_spatial_marks", "R_kauppila_24"):
         cols = CLINICAL_ALL_COLS + ["G_occ", sig]
         for ep_name, ep_col in [("vascular", "ascvd"), ("ihd", "ihd"), ("circulatory", "cv"), ("respiratory", "resp"), ("cancer", "cancer"), ("all_cause", "death")]:
             X = sub[cols].to_numpy(float)

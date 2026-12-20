@@ -62,22 +62,26 @@ To examine what each anatomical region captures without mortality or calcificati
 
 $$G_v = g_v - d^\top \hat{\gamma}_v.$$
 
-With $e = (d, G_{\text{blur}}, G_{\text{blur}}^2, a\, G_{\text{blur}}, s\, G_{\text{blur}})$, the excess apparent age attributable to the unblurred aortic region is defined as:
+With $e = (d, G_{\text{blur}}, G_{\text{blur}}^2, a\, G_{\text{blur}}, s\, G_{\text{blur}})$, the prevertebral-occlusion-sensitive apparent age residual is defined as:
 
-$$R_{\text{aortic\_age\_excess}} = G_{\text{full\_xray}} - e^\top \hat{\delta}.$$
+$$R_{\text{prevertebral\_occlusion}} = G_{\text{full\_xray}} - e^\top \hat{\delta}.$$
 
-On `clinical_all` (`n = 4,900`) and on the common ECG and chest-radiograph subset (`n = 4,272`; ECG ischemic injury in `nh2ecg.dat` position 62 and presumptive emphysema in `5252.txt` position 635, codes 2 or 4 vs 9), clinical-adjusted HRs and ORs per standard deviation are computed with Taylor-linearized variance across the 32 strata (`age_gap_specificity.csv`).
+This quantity measures the residual difference between the two representations without attributing it causally to the aortic wall alone. On `clinical_all` (`n = 4,900`) and on the common ECG and chest-radiograph subset (`n = 4,272`; ECG ischemic injury in `nh2ecg.dat` position 62 and presumptive emphysema in `5252.txt` position 635, codes 2 or 4 vs 9), clinical-adjusted HRs and ORs per standard deviation are computed with Taylor-linearized variance across the 32 strata (`age_gap_specificity.csv`).
 
-## 6. Weak Single-Reader Supervision Ablation
+## 6. Direct Multimodal Fusion (`0` vs `1` vs `3` vs `768` Dimensions)
+
+To compare two-stage compression against direct fusion of the full `full_xray` embedding (`src/aac/prognosis/fusion.py`), differentiated Cox-Ridge models are fit on `clinical_all` (`n = 4,900`): the 14 clinical covariates receive minimal penalty ($\lambda_{\text{clin}} = 10^{-6}$) while the 768 standardized visual dimensions share an L2 penalty $\lambda \in \{300, 1{,}000, 3{,}000, 10{,}000, 30{,}000, 100{,}000\}$ chosen strictly inside each outer fold via inner PSU-grouped CV maximizing Verweij–Van Houwelingen partial log-likelihood ($\ell_{\text{tr}}(\hat{\beta}_{-k}) - \ell_{-k}(\hat{\beta}_{-k})$). Optimization uses exact $O(np)$ Breslow gradients via L-BFGS-B (verified against the Newton solver `cox_fit` in `tests/test_survey_and_ties.py`), evaluated under the same 64-PSU jackknife (`multimodal_fusion.csv`). On `clinical_50_64` (`n = 1,911`), the logistic analogue uses $\lambda_{\text{clin}} = 2$ and selects $\lambda_{\text{visual}}$ by inner PSU-grouped log-loss (`multimodal_fusion_screening.csv`).
+
+## 7. Strictly Additive Weak Single-Reader Supervision Ablation
 
 Two weakly supervised predictors are trained on the disjoint 348 development radiographs (`src/aac/prognosis/ablation.py`, `src/aac/vision/spatial_head.py`):
 
 1. **Kauppila 0–24 (`kauppila_24`):** ridge regression (`RidgeCV`) on 8 aortic zones ($4 \times 2$ block averages of the $28 \times 10 \times 768$ EmbeddingGemma Biomed grid, $6,144$ features) predicting $\log(1 + \text{Kauppila})$, evaluated by 5-fold development CV (`kauppila_dev_cv.csv`) and applied to all 5,814 adults.
 2. **Spatial marks (`spatial_marks_28x10`):** an axial-attention convolutional head over the $28 \times 10 \times 768$ grid trained on point marks (348 radiographs) and 40 masks ($112 \times 40$), producing `focal_score` and `extent_score`, alongside a native $84 \times 30$ resolution ablation (`spatial_head_ablation.csv`).
 
-Both predictors are benchmarked alone and combined with `three_view` in the same 64-replicate paired jackknife on `clinical_all` (`ablation_weak_supervision.csv`), in 10% screening at ages 50–64 (`ablation_screening_10pct.csv`), in occlusion recoverability (`mask_recoverability.csv`, 2,000 paired-PSU resamples), and in side-by-side residual comparison against `R_aortic_age_excess` (`residual_signal_comparison.csv`, `alerts.csv`, `jackknife_refit.csv`). Geometry note: training on the 348 development images preserved the original crops tied to manual annotations to avoid shifting marks, whereas inference on the 5,814-adult prognostic cohort used the five-seed ResNet-18 localizer.
+Both predictors are benchmarked alone and added strictly additively (preserving all 3 projections) to both `full_xray` and `three_view` in the same 64-replicate paired jackknife on `clinical_all` (`ablation_weak_supervision.csv`), in 10% screening at ages 50–64 (`ablation_screening_10pct.csv`), in occlusion recoverability (`mask_recoverability.csv`, 2,000 paired-PSU resamples), and in side-by-side residual comparison against `R_prevertebral_occlusion` (`residual_signal_comparison.csv`, `alerts.csv`, `jackknife_refit.csv`). Geometry note: training on the 348 development images preserved the original crops tied to manual annotations to avoid shifting marks, whereas inference on the 5,814-adult prognostic cohort used the five-seed ResNet-18 localizer.
 
-## 7. Limitations
+## 8. Limitations
 
 - NHANES II is a historical cohort (1976–1980) of digitized film radiographs predating contemporary cardiovascular prevention and excluding women under 50 from lumbar imaging; external validation with mortality follow-up has not yet been performed.
 - BRR and jackknife intervals refit both statistical stages while keeping fixed the five outer folds, frozen EmbeddingGemma Biomed encoder, ResNet-18 localizer, and development-set ablation predictors; no multiple-testing correction is applied.

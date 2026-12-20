@@ -31,21 +31,24 @@ def main():
 
     from .prognosis.ablation import run_weak_supervision_ablation
     from .prognosis.data import export_cohort_summary
+    from .prognosis.fusion import run_multimodal_fusion
     from .prognosis.screen import run_all_screening
     from .prognosis.survival import run_all_survival
     from .specificity.residual import run_all_specificity
     from .verify import verify_results_tree
 
-    print("1/5 Exporting cohort summary...", flush=True)
+    print("1/6 Exporting cohort summary...", flush=True)
     export_cohort_summary(prog_dir)
-    print("2/5 Running annotation-free screening, BRR (64), and stability (30)...", flush=True)
+    print("2/6 Running annotation-free screening, BRR (64), and stability (30)...", flush=True)
     run_all_screening(prog_dir)
-    print("3/5 Running annotation-free survival contrasts and jackknife (64)...", flush=True)
+    print("3/6 Running annotation-free survival contrasts and jackknife (64)...", flush=True)
     run_all_survival(prog_dir)
-    print("4/5 Running anatomical specificity, age-gap contrasts, and mask recoverability...", flush=True)
+    print("4/6 Running anatomical specificity, age-gap contrasts, and mask recoverability...", flush=True)
     run_all_specificity(spec_dir)
-    print("5/5 Running weak single-reader supervision ablation (Kauppila 0-24 and 28x10)...", flush=True)
+    print("5/6 Running strictly additive weak-supervision ablation (Kauppila 0-24 and 28x10)...", flush=True)
     run_weak_supervision_ablation(vision_dir, prog_dir, spec_dir)
+    print("6/6 Running direct multimodal fusion (0 vs 1 vs 3 vs 768 dims)...", flush=True)
+    run_multimodal_fusion(prog_dir)
 
     verify_results_tree(out_root, require_vision=False)
     sums = []

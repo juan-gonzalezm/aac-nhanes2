@@ -16,7 +16,7 @@ python -m unittest discover -s tests -v
 ```
 
 - `python -m aac` runs a synthetic self-check covering anterior-band geometry, tie-aware C-index, and tie-averaged fixed-budget hits.
-- `python -m aac.verify results` validates all 18 aggregate tables under `results/`: exact quotas, consistency between `screening.csv` and `brr.csv`, arithmetic consistency of intervals in `survival_contrasts.csv` and `ablation_weak_supervision.csv`, valid metric ranges, and absence of participant-level identifiers.
+- `python -m aac.verify results` validates all 20 aggregate tables under `results/`: exact quotas, consistency between `screening.csv` and `brr.csv`, arithmetic consistency of intervals in `survival_contrasts.csv`, `ablation_weak_supervision.csv`, and `multimodal_fusion.csv`, valid metric ranges, and absence of participant-level identifiers.
 - `tests/test_press_and_nested.py` verifies numerically that unique-participant weighted `PRESS` matches brute-force leave-participant-out refitting under BRR and bootstrap weights.
 
 ## 2. Full Regeneration on Private NHANES II Data

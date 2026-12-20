@@ -16,7 +16,7 @@ python -m unittest discover -s tests -v
 ```
 
 - `python -m aac` ejecuta una comprobación sintética de geometría de banda anterior, índice C con empates y captación con promediado exacto de empates.
-- `python -m aac.verify results` verifica las 18 tablas agregadas de `results/`: cuotas exactas, coherencia entre `screening.csv` y `brr.csv`, consistencia aritmética de los intervalos en `survival_contrasts.csv` y `ablation_weak_supervision.csv`, rangos válidos y ausencia de identificadores individuales.
+- `python -m aac.verify results` verifica las 20 tablas agregadas de `results/`: cuotas exactas, coherencia entre `screening.csv` y `brr.csv`, consistencia aritmética de los intervalos en `survival_contrasts.csv`, `ablation_weak_supervision.csv` y `multimodal_fusion.csv`, rangos válidos y ausencia de identificadores individuales.
 - `tests/test_press_and_nested.py` verifica numéricamente la equivalencia del `PRESS` ponderado por participante único frente al reajuste por fuerza bruta bajo pesos BRR y bootstrap.
 
 ## 2. Regeneración completa con datos privados de NHANES II

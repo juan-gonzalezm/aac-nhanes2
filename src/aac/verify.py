@@ -67,14 +67,22 @@ def verify_results_tree(results_dir: Path, require_vision: bool = True) -> None:
     stab = pd.read_csv(prog / "stability.csv")
     assert len(stab) == 12 and stab["n_positive"].between(0, 30).all()
 
-    # 4. Weak-supervision ablation tables
+    # 4. Weak-supervision ablation & multimodal fusion tables
     abw = pd.read_csv(prog / "ablation_weak_supervision.csv")
-    assert len(abw) == 36 and (abw["lo"] <= abw["hi"]).all()
+    assert len(abw) == 42 and (abw["lo"] <= abw["hi"]).all()
     assert np.allclose(abw["model_c_index"] - abw["ref_c_index"], abw["delta"], atol=1e-7)
 
     abs10 = pd.read_csv(prog / "ablation_screening_10pct.csv")
-    assert len(abs10) == 42 and abs10["auc"].between(0, 1).all()
+    assert len(abs10) == 54 and abs10["auc"].between(0, 1).all()
     assert np.allclose(abs10["hits"] * 1000.0 / abs10["n"], abs10["hits_per_1000"])
+
+    mf = pd.read_csv(prog / "multimodal_fusion.csv")
+    assert len(mf) == 18 and (mf["lo"] <= mf["hi"]).all()
+    assert np.allclose(mf["model_c_index"] - mf["ref_c_index"], mf["delta"], atol=1e-7)
+
+    mfs = pd.read_csv(prog / "multimodal_fusion_screening.csv")
+    assert len(mfs) == 12 and mfs["auc"].between(0, 1).all()
+    assert np.allclose(mfs["hits"] * 1000.0 / mfs["n"], mfs["hits_per_1000"])
 
     # 5. Specificity tables
     ags = pd.read_csv(spec / "age_gap_specificity.csv")
